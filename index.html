@@ -353,6 +353,7 @@
                     <button onclick="renderComplaintsList()" class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded text-xs font-bold shadow"><i class="fa-solid fa-filter ml-1"></i> إظهار الشكاوى</button>
                     <button onclick="resetListFilter()" class="bg-slate-200 hover:bg-slate-300 px-2 py-1 rounded text-xs font-bold">الكل</button>
                     <button onclick="exportComplaintsPDF()" class="bg-blue-800 hover:bg-blue-900 text-white font-bold px-3 py-1.5 rounded text-xs shadow flex items-center"><i class="fa-solid fa-file-pdf ml-1"></i> تصدير PDF</button>
+                    <button id="btn-export-complaints-xlsx" onclick="exportComplaintsXLSX()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1.5 rounded text-xs shadow flex items-center"><i class="fa-solid fa-file-excel ml-1"></i> تصدير Excel</button>
                 </div>
             </div>
 
@@ -915,6 +916,7 @@
             document.getElementById('list_to').value = todayStr;
 
             updateStats();
+            document.getElementById('statsCardsContainer').classList.remove('hidden');
             renderComplaintsList();
             renderAuditTable();
             renderSettingsUI();
@@ -1183,7 +1185,7 @@
             }
 
             const statsContainer = document.getElementById('statsCardsContainer');
-            if (tabName === 'list') {
+            if (tabName === 'list' || tabName === 'entry') {
                 statsContainer.classList.remove('hidden');
             } else {
                 statsContainer.classList.add('hidden');
@@ -2501,6 +2503,220 @@
             const titleSelect = document.getElementById('reportSelect');
             const titleText = titleSelect.options[titleSelect.selectedIndex].text.split('(')[0].trim();
             await savePdfFromReportElements(pages, `شركة_نايف_${titleText}.pdf`, `تصدير تقرير (${titleText}) بنجاح`);
+        };
+
+        // ExcelJS is loaded only when the Excel export button is clicked, so normal app startup stays lightweight.
+        let excelJsLoadPromise = null;
+        function ensureExcelJSLoaded() {
+            if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+            if (!excelJsLoadPromise) {
+                excelJsLoadPromise = new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+                    script.onload = () => window.ExcelJS ? resolve(window.ExcelJS) : reject(new Error('تعذر تهيئة مكتبة Excel.'));
+                    script.onerror = () => {
+                        excelJsLoadPromise = null;
+                        reject(new Error('تعذر تحميل مكتبة Excel. تحقق من اتصال الإنترنت ثم حاول مرة أخرى.'));
+                    };
+                    document.head.appendChild(script);
+                });
+            }
+            return excelJsLoadPromise;
+        }
+
+        window.exportComplaintsXLSX = async function() {
+            const button = document.getElementById('btn-export-complaints-xlsx');
+            const originalButtonHtml = button ? button.innerHTML : '';
+            if (button) {
+                button.disabled = true;
+                button.innerHTML = '<i class="fa-solid fa-spinner fa-spin ml-1"></i> جارٍ تجهيز Excel...';
+            }
+
+            try {
+                const ExcelJS = await ensureExcelJSLoaded();
+                const fromDate = document.getElementById('list_from').value;
+                const toDate = document.getElementById('list_to').value;
+                let filtered = [...window.complaints];
+                if (fromDate) filtered = filtered.filter(c => c.date >= fromDate);
+                if (toDate) filtered = filtered.filter(c => c.date <= toDate);
+                filtered.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+
+                const headers = ['م', 'التاريخ', 'مصدر الشكوى', 'الفرع', 'مشرف المنطقة', 'الهاتف', 'الصورة', 'تفاصيل الشكوى', 'التصنيف'];
+                const rows = filtered.map((c, idx) => {
+                    let complaintDate = '';
+                    if (c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date)) {
+                        const [year, month, day] = c.date.split('-').map(Number);
+                        complaintDate = new Date(year, month - 1, day);
+                    } else {
+                        complaintDate = c.date || '';
+                    }
+                    return [
+                        idx + 1,
+                        complaintDate,
+                        c.source || 'نايف',
+                        c.branch || '',
+                        c.manager || '',
+                        String(c.phone || ''),
+                        c.image ? 'صورة مرفقة' : 'لا توجد صورة',
+                        c.details || '',
+                        Array.isArray(c.types) ? c.types.join('، ') : ''
+                    ];
+                });
+
+                const workbook = new ExcelJS.Workbook();
+                workbook.creator = 'شركة نايف للأغذية';
+                workbook.subject = 'سجل الشكاوى خلال الفترة المحددة';
+                workbook.title = 'سجل شكاوى شركة نايف للأغذية';
+                workbook.created = new Date();
+                workbook.modified = new Date();
+
+                const worksheet = workbook.addWorksheet('سجل الشكاوى', {
+                    views: [{ rightToLeft: true, state: 'frozen', ySplit: 4 }]
+                });
+
+                const widthLimits = [
+                    { min: 6, max: 8 },
+                    { min: 13, max: 15 },
+                    { min: 12, max: 16 },
+                    { min: 17, max: 34 },
+                    { min: 17, max: 29 },
+                    { min: 13, max: 17 },
+                    { min: 13, max: 16 },
+                    { min: 28, max: 60 },
+                    { min: 20, max: 46 }
+                ];
+                worksheet.columns = headers.map((header, colIndex) => {
+                    const values = rows.map(row => row[colIndex] instanceof Date ? '00/00/0000' : String(row[colIndex] ?? ''));
+                    const longest = Math.max(header.length, ...values.map(value => value.length));
+                    const limits = widthLimits[colIndex];
+                    const calculated = Math.ceil(longest * 1.15 + 2);
+                    return { key: `col${colIndex + 1}`, width: Math.max(limits.min, Math.min(limits.max, calculated)) };
+                });
+
+                worksheet.mergeCells('A1:I1');
+                worksheet.getCell('A1').value = 'شركة نايف للأغذية | سجل الشكاوى';
+                worksheet.mergeCells('A2:I2');
+                const periodText = (fromDate || toDate)
+                    ? `الفترة: ${fromDate || 'من بداية السجل'} إلى ${toDate || 'حتى آخر شكوى مسجلة'}`
+                    : 'الفترة: جميع الشكاوى';
+                worksheet.getCell('A2').value = periodText;
+                worksheet.mergeCells('A3:I3');
+                worksheet.getCell('A3').value = `إجمالي الشكاوى المصدرة: ${filtered.length}`;
+                worksheet.getRow(4).values = [null, ...headers];
+
+                const titleCell = worksheet.getCell('A1');
+                titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
+                titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF991B1B' } };
+                titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+                worksheet.getRow(1).height = 32;
+
+                const periodCell = worksheet.getCell('A2');
+                periodCell.font = { name: 'Arial', size: 11, bold: true, color: { argb: 'FF7F1D1D' } };
+                periodCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+                periodCell.alignment = { horizontal: 'center', vertical: 'middle' };
+                worksheet.getRow(2).height = 23;
+
+                const totalCell = worksheet.getCell('A3');
+                totalCell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF1E3A8A' } };
+                totalCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+                totalCell.alignment = { horizontal: 'center', vertical: 'middle' };
+                worksheet.getRow(3).height = 22;
+
+                const headerRow = worksheet.getRow(4);
+                headerRow.height = 28;
+                headerRow.eachCell(cell => {
+                    cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+                    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+                    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+                    cell.border = {
+                        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                        bottom: { style: 'medium', color: { argb: 'FF0F172A' } },
+                        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                        right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+                    };
+                });
+
+                rows.forEach((values, index) => {
+                    const row = worksheet.addRow(values);
+                    const bg = index % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC';
+                    const detailLength = String(values[7] || '').length;
+                    const typesLength = String(values[8] || '').length;
+                    const estimatedLines = Math.max(1, Math.ceil(detailLength / 55), Math.ceil(typesLength / 40));
+                    row.height = Math.min(96, Math.max(25, estimatedLines * 15 + 8));
+
+                    row.eachCell((cell, colNumber) => {
+                        cell.font = { name: 'Arial', size: 10, color: { argb: 'FF0F172A' } };
+                        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+                        cell.alignment = {
+                            horizontal: [1, 2, 3, 6, 7].includes(colNumber) ? 'center' : 'right',
+                            vertical: 'middle',
+                            wrapText: true
+                        };
+                        cell.border = {
+                            top: { style: 'hair', color: { argb: 'FFE2E8F0' } },
+                            bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                            left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                            right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+                        };
+                    });
+
+                    row.getCell(2).numFmt = 'dd/mm/yyyy';
+                    row.getCell(1).font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF334155' } };
+                    row.getCell(4).font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF1E293B' } };
+                    row.getCell(8).alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
+                    row.getCell(9).alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
+
+                    const source = String(values[2] || '');
+                    const sourceCell = row.getCell(3);
+                    const sourceColor = source === 'طلبات' ? 'FFFFEDD5' : (source === 'كيتا' ? 'FFEDE9FE' : 'FFFEE2E2');
+                    sourceCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: sourceColor } };
+                    sourceCell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF334155' } };
+
+                    const imageCell = row.getCell(7);
+                    imageCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: values[6] === 'صورة مرفقة' ? 'FFDCFCE7' : 'FFF1F5F9' } };
+                    imageCell.font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF334155' } };
+                    row.getCell(9).font = { name: 'Arial', size: 9, color: { argb: 'FF9F1239' } };
+                });
+
+                const summaryRow = worksheet.addRow([]);
+                worksheet.mergeCells(`A${summaryRow.number}:I${summaryRow.number}`);
+                summaryRow.getCell(1).value = `تم تصدير ${filtered.length} شكوى وفق الفترة المحددة في سجل الشكاوى.`;
+                summaryRow.height = 24;
+                summaryRow.getCell(1).font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF1E3A8A' } };
+                summaryRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
+                summaryRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+                worksheet.autoFilter = { from: 'A4', to: 'I4' };
+                worksheet.pageSetup = {
+                    paperSize: worksheet.PAPER_SIZE_A4,
+                    orientation: 'landscape',
+                    fitToPage: true,
+                    fitToWidth: 1,
+                    fitToHeight: 0,
+                    margins: { left: 0.25, right: 0.25, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }
+                };
+                worksheet.properties.defaultRowHeight = 22;
+
+                const buffer = await workbook.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                const dateStamp = new Date().toISOString().slice(0, 10);
+                a.download = `شركة_نايف_سجل_الشكاوى_${dateStamp}.xlsx`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1500);
+            } catch (err) {
+                console.error('Excel export error:', err);
+                alert('تعذر تصدير ملف Excel: ' + (err.message || err));
+            } finally {
+                if (button) {
+                    button.disabled = false;
+                    button.innerHTML = originalButtonHtml;
+                }
+            }
         };
 
         window.exportComplaintsPDF = async function() {
