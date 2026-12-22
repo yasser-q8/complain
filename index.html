@@ -194,7 +194,7 @@
     <div id="topSelectedDateBar" class="bg-white border-b border-slate-200 shadow-sm no-print">
         <div class="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center gap-2">
             <label for="filter_date" class="text-xs font-bold text-slate-600">تاريخ اليوم المحدد</label>
-            <input type="date" id="filter_date" onchange="markActivePeriodPreset('[data-report-period-preset]', 'custom'); renderActiveReport()" class="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-slate-50 text-slate-800">
+            <input type="date" id="filter_date" onchange="handleTopSelectedDateChange()" class="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-slate-50 text-slate-800">
         </div>
     </div>
 
@@ -209,6 +209,15 @@
                         <h3 id="stat_total" class="text-base md:text-xl font-black text-slate-800">0</h3>
                     </div>
                     <div class="bg-red-100 p-2 rounded-full text-red-600"><i class="fa-solid fa-bullhorn text-sm md:text-base"></i></div>
+                </div>
+            </div>
+            <div onclick="showTab('list')" class="bg-white p-2.5 rounded-xl shadow-sm border-r-4 border-violet-500 stat-card-float cursor-pointer hover:bg-slate-50 transition" style="animation-delay: 1.2s;">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <p class="text-[10px] md:text-xs font-bold text-slate-500">إجمالي الفترة المحددة</p>
+                        <h3 id="stat_period_total" class="text-base md:text-xl font-black text-slate-800">0</h3>
+                    </div>
+                    <div class="bg-violet-100 p-2 rounded-full text-violet-600"><i class="fa-solid fa-calendar-check text-sm md:text-base"></i></div>
                 </div>
             </div>
             <div onclick="goToRecordListWithFilter('today')" class="bg-white p-2.5 rounded-xl shadow-sm border-r-4 border-blue-600 stat-card-float cursor-pointer hover:bg-slate-50 transition" style="animation-delay: 0.3s;">
@@ -238,15 +247,7 @@
                     <div class="bg-emerald-100 p-2 rounded-full text-emerald-600"><i class="fa-solid fa-truck-fast text-sm md:text-base"></i></div>
                 </div>
             </div>
-            <div onclick="showTab('list')" class="bg-white p-2.5 rounded-xl shadow-sm border-r-4 border-violet-500 stat-card-float cursor-pointer hover:bg-slate-50 transition" style="animation-delay: 1.2s;">
-                <div class="flex justify-between items-center">
-                    <div>
-                        <p class="text-[10px] md:text-xs font-bold text-slate-500">إجمالي الفترة المحددة</p>
-                        <h3 id="stat_period_total" class="text-base md:text-xl font-black text-slate-800">0</h3>
-                    </div>
-                    <div class="bg-violet-100 p-2 rounded-full text-violet-600"><i class="fa-solid fa-calendar-check text-sm md:text-base"></i></div>
-                </div>
-            </div>
+
         </div>
 
         <!-- TAB 1: FORM -->
@@ -323,8 +324,8 @@
                     <div>
                         <label class="text-xs font-bold text-slate-500 block mb-1">اختر التقرير المطلوب</label>
                         <select id="reportSelect" onchange="renderActiveReport()" class="border border-slate-300 rounded-lg p-2 text-sm font-semibold bg-slate-50 text-slate-800">
-                            <option value="rep1">1. تقرير الشكاوى اليومية وتراكمي المشرفين</option>
-                            <option value="rep_daily_full">2. تقرير تفاصيل الشكاوى اليومية الكامل ملحوقاً بالملخص</option>
+                            <option value="rep_daily_full" selected>1. تقرير تفاصيل الشكاوى اليومية الكامل ملحوقاً بالملخص</option>
+                            <option value="rep1">2. تقرير الشكاوى اليومية وتراكمي المشرفين</option>
                             <option value="rep2">3. تقرير إجمالي أنواع الشكاوى (تمييز وتدرج ألوان)</option>
                             <option value="rep3">4. التقرير اليومي الشامل لمشرفي الشهر</option>
                             <option value="rep_matrix_branches">5. تقرير مصفوفة المطاعم وأيام الشهر</option>
@@ -1308,6 +1309,15 @@
             renderComplaintsList();
         };
 
+        window.handleTopSelectedDateChange = function() {
+            const selected = document.getElementById('filter_date')?.value;
+            if (!selected) return;
+            document.getElementById('filter_from').value = selected;
+            document.getElementById('filter_to').value = selected;
+            markActivePeriodPreset('[data-report-period-preset]', 'custom');
+            renderActiveReport();
+        };
+
         window.applyReportPeriodPreset = function(preset) {
             markActivePeriodPreset('[data-report-period-preset]', preset);
             if (preset === 'custom') {
@@ -1888,6 +1898,59 @@
         };
 
         // --- REPORTS SYSTEM ---
+        function getCurrentReportDateRange() {
+            const selectedDate = document.getElementById('filter_date')?.value || localDateString(new Date());
+            let from = document.getElementById('filter_from')?.value || selectedDate;
+            let to = document.getElementById('filter_to')?.value || selectedDate;
+            if (from > to) [from, to] = [to, from];
+            return { from, to };
+        }
+
+        function getComplaintsInReportRange() {
+            const { from, to } = getCurrentReportDateRange();
+            return (window.complaints || []).filter(c => (c.date || '') >= from && (c.date || '') <= to);
+        }
+
+        function getDateStringsInRange(from, to) {
+            if (!from || !to) return [];
+            const [fy, fm, fd] = from.split('-').map(Number);
+            const [ty, tm, td] = to.split('-').map(Number);
+            const cursor = new Date(fy, fm - 1, fd);
+            const end = new Date(ty, tm - 1, td);
+            const dates = [];
+            while (cursor <= end) {
+                dates.push(localDateString(cursor));
+                cursor.setDate(cursor.getDate() + 1);
+                // Guard against an accidental multi-decade range creating an enormous report.
+                if (dates.length >= 3660) break;
+            }
+            return dates;
+        }
+
+        function getSupervisorPeriodSummaryRows(from, to, complaintRows = null) {
+            const rowsInPeriod = complaintRows || (window.complaints || []).filter(c => c.date >= from && c.date <= to);
+            const branchCounts = getManagerBranchCounts();
+            const totalBranches = window.branches.length;
+            const avgBranches = window.supervisors.length ? totalBranches / window.supervisors.length : 7;
+            const totalComplaints = rowsInPeriod.length;
+            const rows = window.supervisors.map(mgr => {
+                const count = rowsInPeriod.filter(c => c.manager === mgr).length;
+                const branchesCnt = branchCounts[mgr] || 0;
+                const share = totalComplaints ? count / totalComplaints * 100 : 0;
+                const relative = totalComplaints > 0 && branchesCnt > 0
+                    ? ((count / totalComplaints) / branchesCnt) * avgBranches * 100
+                    : 0;
+                return { mgr, count, branchesCnt, share, relative };
+            });
+            const totals = {
+                count: totalComplaints,
+                branchesCnt: rows.reduce((sum, row) => sum + row.branchesCnt, 0),
+                share: totalComplaints ? 100 : 0,
+                relative: totalComplaints ? 100 : 0
+            };
+            return { rows, totals };
+        }
+
         window.renderActiveReport = function() {
             const repType = document.getElementById('reportSelect').value;
             const container = document.getElementById('reportContainer');
@@ -1968,38 +2031,36 @@
         }
 
         function renderReport1(container) {
-            const selectedDate = document.getElementById('filter_date').value;
-            const summary = getSupervisorSummaryRows(selectedDate);
+            const { from, to } = getCurrentReportDateRange();
+            const periodComplaints = getComplaintsInReportRange();
+            const summary = getSupervisorPeriodSummaryRows(from, to, periodComplaints);
             const rowHtml = summary.rows.map(r => `
                 <tr>
                     <td style="font-weight:bold;text-align:right;padding-right:8px;">${r.mgr}</td>
-                    <td style="background-color:#e0f2fe;" class="report-num">${r.dayC === 0 ? '-' : r.dayC}</td>
-                    <td style="background-color:#e0f2fe;" class="report-num">${r.monthC === 0 ? '-' : r.monthC}</td>
+                    <td style="background-color:#e0f2fe;" class="report-num">${r.count === 0 ? '-' : r.count}</td>
                     <td style="background-color:#fef08a;" class="report-num">${r.branchesCnt}</td>
-                    <td style="background-color:#fce7f3;" class="report-num">${r.rBranch === 0 ? '-' : '%' + r.rBranch.toFixed(1)}</td>
-                    <td style="background-color:#fce7f3;" class="report-num">${r.rAvg === 0 ? '-' : '%' + r.rAvg.toFixed(1)}</td>
+                    <td style="background-color:#fce7f3;" class="report-num">${r.share === 0 ? '-' : '%' + r.share.toFixed(1)}</td>
+                    <td style="background-color:#fce7f3;" class="report-num">${r.relative === 0 ? '-' : '%' + r.relative.toFixed(1)}</td>
                 </tr>`).join('');
             const t = summary.totals;
             container.innerHTML = `
                 <div class="pdf-page-portrait shadow-xl">
-                    ${getHeaderHTML('تقرير الشكاوى اليومية وتراكمي المشرفين والنسب', `تاريخ اليوم: <b>${selectedDate}</b> (من بداية الشهر ${selectedDate.substring(0,8)}01 حتى تاريخه)`)}
+                    ${getHeaderHTML('تقرير الشكاوى وتوزيعها على المشرفين', `الفترة من: <b>${from}</b> إلى: <b>${to}</b> | إجمالي الشكاوى: <b>${periodComplaints.length}</b>`)}
                     <table class="pdf-table" style="margin-top:8px;">
                         <thead><tr>
-                            <th style="background-color:#1e3a8a;width:22%;">اسم المشرف</th>
-                            <th style="background-color:#0284c7;width:12%;">اليوم المحدد</th>
-                            <th style="background-color:#0284c7;width:14%;">الإجمالي حتى التاريخ</th>
-                            <th style="background-color:#dc2626;width:12%;">عدد المطاعم</th>
-                            <th style="background-color:#0284c7;width:20%;">نسبة كل مشرف حسب عدد مطاعمه</th>
-                            <th style="background-color:#0284c7;width:20%;">نسبة كل مشرف متوسط عدد مطاعم</th>
+                            <th style="background-color:#1e3a8a;width:24%;">اسم المشرف</th>
+                            <th style="background-color:#0284c7;width:18%;">عدد الشكاوى خلال الفترة</th>
+                            <th style="background-color:#dc2626;width:14%;">عدد المطاعم</th>
+                            <th style="background-color:#0284c7;width:22%;">نسبة الشكاوى</th>
+                            <th style="background-color:#0284c7;width:22%;">المؤشر النسبي حسب عدد المطاعم</th>
                         </tr></thead>
                         <tbody>${rowHtml}
                             <tr style="font-weight:900;background:#dbeafe;border-top:2px solid #1e3a8a;">
                                 <td style="text-align:right;padding-right:8px;">الإجمالي</td>
-                                <td class="report-num">${t.dayC === 0 ? '-' : t.dayC}</td>
-                                <td class="report-num">${t.monthC === 0 ? '-' : t.monthC}</td>
+                                <td class="report-num">${t.count || '-'}</td>
                                 <td class="report-num">${t.branchesCnt}</td>
-                                <td class="report-num">${t.rBranch === 0 ? '-' : '%' + t.rBranch.toFixed(1)}</td>
-                                <td class="report-num">${t.rAvg === 0 ? '-' : '%' + t.rAvg.toFixed(1)}</td>
+                                <td class="report-num">${t.count ? '100%' : '-'}</td>
+                                <td class="report-num">${t.count ? '100%' : '-'}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -2007,44 +2068,49 @@
         }
 
         function renderReportDailyFull(container) {
-            const selectedDate = document.getElementById('filter_date').value;
-            const dayComplaints = window.complaints.filter(c => c.date === selectedDate);
+            const { from, to } = getCurrentReportDateRange();
+            const periodComplaints = getComplaintsInReportRange().slice().sort((a, b) =>
+                (a.date || '').localeCompare(b.date || '') || String(a.id || '').localeCompare(String(b.id || ''))
+            );
+            const periodSummary = getSupervisorPeriodSummaryRows(from, to, periodComplaints);
 
             let html = `
-                <div class="pdf-page-portrait shadow-xl" style="width:794px;" data-keep-together="true">
-                    ${getHeaderHTML('تقرير تفاصيل الشكاوى اليومية الكامل ملحوقاً بالملخص', `تاريخ اليوم: <b>${selectedDate}</b>`)}
-                    <h4 style="font-size:9.5px; font-weight:bold; color:#b91c1c; margin:3px 0 1px 0;">أولاً: سجل الشكاوى تفصيلي لهذا اليوم:</h4>
-                    <table class="pdf-table" style="margin-bottom:6px;">
+                <div class="pdf-page-portrait shadow-xl" style="width:794px;">
+                    ${getHeaderHTML('تقرير تفاصيل الشكاوى اليومية الكامل ملحوقاً بالملخص', `الفترة من: <b>${from}</b> إلى: <b>${to}</b> | إجمالي الشكاوى: <b>${periodComplaints.length}</b>`)}
+                    <h4 style="font-size:9.5px; font-weight:bold; color:#b91c1c; margin:3px 0 1px 0;">أولاً: تفاصيل الشكاوى خلال الفترة المحددة:</h4>
+                    <table class="pdf-table" style="margin-bottom:6px; font-size:8px;">
                         <thead>
                             <tr>
                                 <th style="width:5%;">م</th>
-                                <th style="width:11%;">المصدر</th>
+                                <th style="width:9%;">التاريخ</th>
+                                <th style="width:9%;">المصدر</th>
                                 <th style="width:12%;">الفرع</th>
-                                <th style="width:12%;">المشرف</th>
+                                <th style="width:11%;">المشرف</th>
                                 <th style="width:10%;">الهاتف</th>
-                                <th style="width:10%;">صورة</th>
-                                <th style="width:30%;">تفاصيل الشكوى</th>
-                                <th style="width:10%;">التصنيف</th>
+                                <th style="width:8%;">صورة</th>
+                                <th style="width:25%;">تفاصيل الشكوى</th>
+                                <th style="width:11%;">التصنيف</th>
                             </tr>
                         </thead>
                         <tbody>
             `;
 
-            if (dayComplaints.length === 0) {
-                html += `<tr><td colspan="8" style="padding:6px; color:#94a3b8;">لا توجد شكاوى مسجلة في هذا اليوم</td></tr>`;
+            if (periodComplaints.length === 0) {
+                html += `<tr><td colspan="9" style="padding:6px; color:#94a3b8;">لا توجد شكاوى مسجلة خلال الفترة المحددة</td></tr>`;
             } else {
-                dayComplaints.forEach((c, idx) => {
-                    const imgTag = c.image ? `<img src="${c.image}" style="width:32px;height:32px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;">` : '-';
+                periodComplaints.forEach((c, idx) => {
+                    const imgTag = c.image ? `<img src="${c.image}" style="width:30px;height:30px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;">` : '-';
                     html += `
                         <tr>
                             <td class="report-num" style="padding:2.5px 2px;">${idx + 1}</td>
+                            <td style="font-size:7.5px; padding:2.5px 2px;">${c.date || ''}</td>
                             <td style="font-size:8px; padding:2.5px 2px; font-weight:bold;">${c.source || 'نايف'}</td>
-                            <td style="font-weight:bold; font-size:8.5px; padding:2.5px 2px;">${c.branch}</td>
-                            <td style="font-size:8.5px; padding:2.5px 2px;">${c.manager}</td>
-                            <td style="font-size:8px; padding:2.5px 2px;" class="report-num">${c.phone}</td>
+                            <td style="font-weight:bold; font-size:8px; padding:2.5px 2px;">${c.branch || ''}</td>
+                            <td style="font-size:8px; padding:2.5px 2px;">${c.manager || ''}</td>
+                            <td style="font-size:8px; padding:2.5px 2px;" class="report-num">${c.phone || ''}</td>
                             <td style="text-align:center; padding:2px;">${imgTag}</td>
-                            <td style="text-align:right; font-size:8.5px; padding:2.5px 5px; white-space:normal;">${c.details}</td>
-                            <td style="font-size:7.5px; padding:2.5px 2px; white-space:normal;">${c.types.join(', ')}</td>
+                            <td style="text-align:right; font-size:8px; padding:2.5px 5px; white-space:normal;">${c.details || ''}</td>
+                            <td style="font-size:7.5px; padding:2.5px 2px; white-space:normal;">${(c.types || []).join(', ')}</td>
                         </tr>
                     `;
                 });
@@ -2053,46 +2119,38 @@
             html += `
                         </tbody>
                     </table>
-
-                    <h4 style="font-size:9.5px; font-weight:bold; color:#1e3a8a; margin:6px 0 1px 0;">ثانياً: ملخص الشكاوى اليومية وتراكمي المشرفين والنسب:</h4>
+                    <h4 style="font-size:9.5px; font-weight:bold; color:#1e3a8a; margin:6px 0 1px 0;">ثانياً: ملخص الشكاوى وتوزيعها على المشرفين خلال الفترة المحددة:</h4>
                     <table class="pdf-table" style="margin-top:2px;">
                         <thead>
                             <tr>
-                                <th style="background-color:#1e3a8a; width:22%;">اسم المشرف</th>
-                                <th style="background-color:#0284c7; width:12%;">اليوم المحدد</th>
-                                <th style="background-color:#0284c7; width:14%;">الإجمالي حتى التاريخ</th>
-                                <th style="background-color:#dc2626; width:12%;">عدد المطاعم</th>
-                                <th style="background-color:#0284c7; width:20%;">نسبة كل مشرف حسب عدد مطاعمه</th>
-                                <th style="background-color:#0284c7; width:20%;">نسبة كل مشرف متوسط عدد مطاعم</th>
+                                <th style="background-color:#1e3a8a; width:24%;">اسم المشرف</th>
+                                <th style="background-color:#0284c7; width:18%;">عدد الشكاوى خلال الفترة</th>
+                                <th style="background-color:#dc2626; width:14%;">عدد المطاعم</th>
+                                <th style="background-color:#0284c7; width:22%;">نسبة الشكاوى</th>
+                                <th style="background-color:#0284c7; width:22%;">المؤشر النسبي حسب عدد المطاعم</th>
                             </tr>
                         </thead>
                         <tbody>
             `;
-
-            const summary = getSupervisorSummaryRows(selectedDate);
-            summary.rows.forEach(r => {
+            periodSummary.rows.forEach(r => {
                 html += `
                     <tr>
-                        <td style="font-weight:bold;text-align:right;padding-right:8px;padding:2.5px 2px;">${r.mgr}</td>
-                        <td style="background-color:#e0f2fe;padding:2.5px 2px;" class="report-num">${r.dayC === 0 ? '-' : r.dayC}</td>
-                        <td style="background-color:#e0f2fe;padding:2.5px 2px;" class="report-num">${r.monthC === 0 ? '-' : r.monthC}</td>
+                        <td style="font-weight:bold;text-align:right;padding:2.5px 5px;">${r.mgr}</td>
+                        <td style="background-color:#e0f2fe;padding:2.5px 2px;" class="report-num">${r.count === 0 ? '-' : r.count}</td>
                         <td style="background-color:#fef08a;padding:2.5px 2px;" class="report-num">${r.branchesCnt}</td>
-                        <td style="background-color:#fce7f3;padding:2.5px 2px;" class="report-num">${r.rBranch === 0 ? '-' : '%' + r.rBranch.toFixed(1)}</td>
-                        <td style="background-color:#fce7f3;padding:2.5px 2px;" class="report-num">${r.rAvg === 0 ? '-' : '%' + r.rAvg.toFixed(1)}</td>
+                        <td style="background-color:#fce7f3;padding:2.5px 2px;" class="report-num">${r.share === 0 ? '-' : '%' + r.share.toFixed(1)}</td>
+                        <td style="background-color:#fce7f3;padding:2.5px 2px;" class="report-num">${r.relative === 0 ? '-' : '%' + r.relative.toFixed(1)}</td>
                     </tr>`;
             });
-            const totals = summary.totals;
+            const totals = periodSummary.totals;
             html += `
                 <tr style="font-weight:900;background:#dbeafe;border-top:2px solid #1e3a8a;">
-                    <td style="text-align:right;padding-right:8px;padding:3px 2px;">الإجمالي</td>
-                    <td class="report-num" style="padding:3px 2px;">${totals.dayC === 0 ? '-' : totals.dayC}</td>
-                    <td class="report-num" style="padding:3px 2px;">${totals.monthC === 0 ? '-' : totals.monthC}</td>
+                    <td style="text-align:right;padding:3px 5px;">الإجمالي</td>
+                    <td class="report-num" style="padding:3px 2px;">${totals.count || '-'}</td>
                     <td class="report-num" style="padding:3px 2px;">${totals.branchesCnt}</td>
-                    <td class="report-num" style="padding:3px 2px;">${totals.rBranch === 0 ? '-' : '%' + totals.rBranch.toFixed(1)}</td>
-                    <td class="report-num" style="padding:3px 2px;">${totals.rAvg === 0 ? '-' : '%' + totals.rAvg.toFixed(1)}</td>
-                </tr>`;
-
-            html += `
+                    <td class="report-num" style="padding:3px 2px;">${totals.count ? '100%' : '-'}</td>
+                    <td class="report-num" style="padding:3px 2px;">${totals.count ? '100%' : '-'}</td>
+                </tr>
                         </tbody>
                     </table>
                 </div>
@@ -2101,213 +2159,154 @@
         }
 
         function renderReport2(container) {
-            const fromDate = document.getElementById('filter_from').value;
-            const toDate = document.getElementById('filter_to').value;
+            const { from: fromDate, to: toDate } = getCurrentReportDateRange();
             const counts = {};
             window.complaintTypes.forEach(t => counts[t.id] = 0);
-            window.complaints.filter(c => c.date >= fromDate && c.date <= toDate).forEach(c => {
+            getComplaintsInReportRange().forEach(c => {
                 if (Array.isArray(c.typeIds) && c.typeIds.length) c.typeIds.forEach(id => { if (counts[id] !== undefined) counts[id]++; });
                 else (c.types || []).forEach(name => window.complaintTypes.filter(t => t.name === name).forEach(t => counts[t.id]++));
             });
             const maxV = Math.max(...Object.values(counts), 1);
-            const total = Object.values(counts).reduce((a,b)=>a+b, 0) || 1;
+            const total = Object.values(counts).reduce((a,b)=>a+b, 0);
 
             let html = `
                 <div class="pdf-page-portrait shadow-xl">
                     ${getHeaderHTML('تقرير تحليل أنواع وتصنيفات الشكاوى الإجمالي (تدرج الألوان)', `الفترة من <b>${fromDate}</b> إلى <b>${toDate}</b>`)}
                     <table class="pdf-table">
-                        <thead>
-                            <tr>
-                                <th>م</th>
-                                <th>نوع الشكوى</th>
-                                <th>الفئة الرئيسية</th>
-                                <th>عدد الشكاوى</th>
-                                <th>النسبة من الإجمالي</th>
-                            </tr>
-                        </thead>
+                        <thead><tr><th>م</th><th>نوع الشكوى</th><th>الفئة الرئيسية</th><th>عدد الشكاوى</th><th>النسبة من الإجمالي</th></tr></thead>
                         <tbody>
             `;
-
             window.complaintTypes.forEach((tObj, i) => {
                 const c = counts[tObj.id] || 0;
                 let bgStyle = '';
-                
-                if (c === 0) {
-                    bgStyle = 'background-color:#dcfce7; color:#14532d; font-weight:bold;';
-                } else {
+                if (c === 0) bgStyle = 'background-color:#dcfce7; color:#14532d; font-weight:bold;';
+                else {
                     const ratio = c / maxV;
                     const g = Math.round(165 + (255 - 165) * (1 - ratio));
                     const b = Math.round(165 + (255 - 165) * (1 - ratio));
                     bgStyle = `background-color: rgb(252, ${g}, ${b}); ${ratio > 0.6 ? 'font-weight:bold; color:#7f1d1d;' : ''}`;
                 }
-
-                const ratioVal = c > 0 ? '%' + ((c / total) * 100).toFixed(1) : '-';
-                html += `
-                    <tr style="${bgStyle}">
-                        <td class="report-num">${i + 1}</td>
-                        <td style="font-weight:bold; text-align:right; padding-right:15px;">${tObj.name}</td>
-                        <td>${tObj.category}</td>
-                        <td class="report-num">${c === 0 ? '0' : c}</td>
-                        <td class="report-num">${ratioVal}</td>
-                    </tr>
-                `;
+                const ratioVal = c > 0 && total > 0 ? '%' + ((c / total) * 100).toFixed(1) : '-';
+                html += `<tr style="${bgStyle}"><td class="report-num">${i + 1}</td><td style="font-weight:bold;text-align:right;padding-right:15px;">${tObj.name}</td><td>${tObj.category}</td><td class="report-num">${c}</td><td class="report-num">${ratioVal}</td></tr>`;
             });
-
-            html += `
-                        </tbody>
-                    </table>
-                </div>
-            `;
-            container.innerHTML = html;
-        }
-
-        function renderReport3(container) {
-            const selectedDate = document.getElementById('filter_date').value;
-            const year = selectedDate.substring(0, 4);
-            const month = selectedDate.substring(5, 7);
-            const daysCount = new Date(year, month, 0).getDate();
-
-            let html = `
-                <div class="pdf-page-landscape shadow-xl">
-                    ${getHeaderHTML(`التقرير اليومي الشامل لإجمالي شكاوى المشرفين (شهر ${month} / ${year})`, `جدول يوضح إجمالي الشكاوى اليومية لكل مشرف طوال أيام الشهر`)}
-                    <table class="pdf-table" style="font-size:7.5px; line-height: 1.1;">
-                        <thead>
-                            <tr>
-                                <th style="width:7%; padding:2px;">التاريخ</th>
-            `;
-            window.supervisors.forEach(m => { html += `<th style="padding:2px;">${m}</th>`; });
-            html += `<th style="background:#0284c7; width:6%; padding:2px;">المجموع</th></tr></thead><tbody>`;
-
-            for (let d = 1; d <= daysCount; d++) {
-                const dayStr = `${year}-${month}-${d < 10 ? '0' + d : d}`;
-                let rowSum = 0;
-                html += `<tr><td style="font-weight:bold; background:#f1f5f9; padding:2px;">${dayStr}</td>`;
-
-                window.supervisors.forEach(m => {
-                    const cnt = window.complaints.filter(c => c.manager === m && c.date === dayStr).length;
-                    rowSum += cnt;
-                    html += `<td style="${cnt > 0 ? 'background-color:#fee2e2;' : ''} padding:2px;" class="report-num">${cnt === 0 ? '-' : cnt}</td>`;
-                });
-
-                html += `<td style="font-weight:bold; background:#e0f2fe; padding:2px;" class="report-num">${rowSum === 0 ? '-' : rowSum}</td></tr>`;
-            }
-
             html += `</tbody></table></div>`;
             container.innerHTML = html;
         }
 
-        window.renderReportMatrixBranchesPages = function(container) {
-            const selectedDate = document.getElementById('filter_date').value;
-            const year = selectedDate.substring(0, 4);
-            const month = selectedDate.substring(5, 7);
-            const daysCount = new Date(year, month, 0).getDate();
-
-            const chunkSize = 33;
-            let chunks = [];
-            for (let i = 0; i < window.branches.length; i += chunkSize) {
-                chunks.push(window.branches.slice(i, i + chunkSize));
-            }
-
-            let fullHtml = '';
-            chunks.forEach((chunk, pageIdx) => {
-                fullHtml += `
-                    <div class="pdf-page-landscape shadow-xl page-block" style="margin-bottom: 25px;">
-                        ${getHeaderHTML(`تقرير مصفوفة المطاعم وأيام الشهر (الشهر: ${month} / ${year}) - صفحة ${pageIdx + 1} من ${chunks.length}`, `يوضح إجمالي الشكاوى لكل مطعم وأيام الشهر`)}
-                        <table class="pdf-table matrix-table">
-                            <thead>
-                                <tr>
-                                    <th style="width:13%; padding:3px 2px;">اسم المطعم</th>
-                `;
-                for (let d = 1; d <= daysCount; d++) {
-                    fullHtml += `<th style="padding:3px 1px; width:2.2%;" class="report-num">${d}</th>`;
-                }
-                fullHtml += `<th style="background:#0284c7; width:5%; padding:3px 2px;">الإجمالي</th></tr></thead><tbody>`;
-
-                chunk.forEach(b => {
-                    let rowSum = 0;
-                    fullHtml += `<tr><td style="font-weight:bold; background:#f1f5f9; text-align:right; padding-right:5px; vertical-align:middle; font-size:8.5px; line-height:1.4;">${b.name}</td>`;
-
-                    for (let d = 1; d <= daysCount; d++) {
-                        const dayStr = `${year}-${month}-${d < 10 ? '0' + d : d}`;
-                        const cnt = window.complaints.filter(c => c.branch === b.name && c.date === dayStr).length;
-                        rowSum += cnt;
-                        fullHtml += `<td style="${cnt > 0 ? 'background-color:#fee2e2;' : ''} padding:3px 1px; vertical-align:middle; text-align:center;" class="report-num">${cnt === 0 ? '-' : cnt}</td>`;
-                    }
-
-                    fullHtml += `<td style="font-weight:bold; background:#e0f2fe; padding:3px 2px; vertical-align:middle; text-align:center;" class="report-num">${rowSum === 0 ? '-' : rowSum}</td></tr>`;
-                });
-
-                fullHtml += `</tbody></table></div>`;
+        function renderReport3(container) {
+            const { from, to } = getCurrentReportDateRange();
+            const dates = getDateStringsInRange(from, to);
+            const complaints = getComplaintsInReportRange();
+            const counts = new Map();
+            complaints.forEach(c => {
+                const key = `${c.date}|${c.manager}`;
+                counts.set(key, (counts.get(key) || 0) + 1);
             });
+            let html = `
+                <div class="pdf-page-landscape shadow-xl">
+                    ${getHeaderHTML('التقرير اليومي الشامل لإجمالي شكاوى المشرفين', `الفترة من <b>${from}</b> إلى <b>${to}</b> | جدول يوضح إجمالي الشكاوى اليومية لكل مشرف`)}
+                    <table class="pdf-table" style="font-size:7.5px; line-height:1.1;">
+                        <thead><tr><th style="width:9%;padding:2px;">التاريخ</th>`;
+            window.supervisors.forEach(m => { html += `<th style="padding:2px;">${m}</th>`; });
+            html += `<th style="background:#0284c7;width:6%;padding:2px;">المجموع</th></tr></thead><tbody>`;
+            dates.forEach(dayStr => {
+                let rowSum = 0;
+                html += `<tr><td style="font-weight:bold;background:#f1f5f9;padding:2px;">${dayStr}</td>`;
+                window.supervisors.forEach(m => {
+                    const cnt = counts.get(`${dayStr}|${m}`) || 0;
+                    rowSum += cnt;
+                    html += `<td style="${cnt > 0 ? 'background-color:#fee2e2;' : ''}padding:2px;" class="report-num">${cnt === 0 ? '-' : cnt}</td>`;
+                });
+                html += `<td style="font-weight:bold;background:#e0f2fe;padding:2px;" class="report-num">${rowSum === 0 ? '-' : rowSum}</td></tr>`;
+            });
+            if (!dates.length) html += `<tr><td colspan="${window.supervisors.length + 2}">لا توجد فترة محددة صالحة للعرض</td></tr>`;
+            const grandTotal = complaints.length;
+            html += `<tr style="font-weight:bold;background:#dbeafe;"><td>الإجمالي</td>`;
+            window.supervisors.forEach(m => {
+                const cnt = complaints.filter(c => c.manager === m).length;
+                html += `<td class="report-num">${cnt || '-'}</td>`;
+            });
+            html += `<td class="report-num">${grandTotal || '-'}</td></tr></tbody></table></div>`;
+            container.innerHTML = html;
+        }
 
-            container.innerHTML = fullHtml;
+        window.renderReportMatrixBranchesPages = function(container) {
+            const { from, to } = getCurrentReportDateRange();
+            const dates = getDateStringsInRange(from, to);
+            const complaints = getComplaintsInReportRange();
+            const branchDateCounts = new Map();
+            const branchTotals = new Map();
+            complaints.forEach(c => {
+                const key = `${c.branch}|${c.date}`;
+                branchDateCounts.set(key, (branchDateCounts.get(key) || 0) + 1);
+                branchTotals.set(c.branch, (branchTotals.get(c.branch) || 0) + 1);
+            });
+            const branchChunks = [];
+            for (let i = 0; i < window.branches.length; i += 33) branchChunks.push(window.branches.slice(i, i + 33));
+            const dateChunks = [];
+            for (let i = 0; i < dates.length; i += 31) dateChunks.push(dates.slice(i, i + 31));
+            let fullHtml = '';
+            let pageNo = 0;
+            const totalPages = Math.max(1, branchChunks.length) * Math.max(1, dateChunks.length);
+            (dateChunks.length ? dateChunks : [[]]).forEach((dateChunk, datePageIdx) => {
+                (branchChunks.length ? branchChunks : [[]]).forEach((branchChunk, branchPageIdx) => {
+                    pageNo++;
+                    fullHtml += `<div class="pdf-page-landscape shadow-xl page-block" style="margin-bottom:25px;">
+                        ${getHeaderHTML(`تقرير مصفوفة المطاعم وأيام الفترة المحددة - صفحة ${pageNo} من ${totalPages}`, `الفترة من <b>${from}</b> إلى <b>${to}</b> | الإجمالي في عمود الإجمالي محسوب لكامل الفترة`) }
+                        <table class="pdf-table matrix-table"><thead><tr>
+                            <th style="width:16%;padding:3px 2px;">اسم المطعم</th>`;
+                    dateChunk.forEach(dateStr => {
+                        const dayLabel = dateStr.slice(8, 10) + '/' + dateStr.slice(5, 7);
+                        fullHtml += `<th style="padding:3px 1px;" class="report-num">${dayLabel}</th>`;
+                    });
+                    fullHtml += `<th style="background:#0284c7;width:7%;padding:3px 2px;">إجمالي الفترة</th></tr></thead><tbody>`;
+                    branchChunk.forEach(branch => {
+                        let rowSum = 0;
+                        fullHtml += `<tr><td style="font-weight:bold;background:#f1f5f9;text-align:right;padding-right:5px;vertical-align:middle;font-size:8.5px;line-height:1.4;">${branch.name}</td>`;
+                        dateChunk.forEach(dateStr => {
+                            const cnt = branchDateCounts.get(`${branch.name}|${dateStr}`) || 0;
+                            rowSum += cnt;
+                            fullHtml += `<td style="${cnt > 0 ? 'background-color:#fee2e2;' : ''}padding:3px 1px;vertical-align:middle;text-align:center;" class="report-num">${cnt === 0 ? '-' : cnt}</td>`;
+                        });
+                        const periodTotal = branchTotals.get(branch.name) || 0;
+                        fullHtml += `<td style="font-weight:bold;background:#e0f2fe;padding:3px 2px;vertical-align:middle;text-align:center;" class="report-num">${periodTotal === 0 ? '-' : periodTotal}</td></tr>`;
+                    });
+                    fullHtml += `</tbody></table></div>`;
+                });
+            });
+            container.innerHTML = fullHtml || `<div class="pdf-page-landscape">لا توجد بيانات للفترة المحددة</div>`;
         };
 
         function renderReportOps(container, opsName) {
+            const { from, to } = getCurrentReportDateRange();
             const opsBranches = window.branches.filter(b => b.ops === opsName);
             const branchNames = opsBranches.map(b => b.name);
-            const opsComplaints = window.complaints.filter(c => branchNames.includes(c.branch));
-
+            const opsComplaints = getComplaintsInReportRange().filter(c => branchNames.includes(c.branch));
             let html = `
                 <div class="pdf-page-portrait shadow-xl" style="width:794px;">
-                    ${getHeaderHTML(`تقرير تقييم أداء مجموعة مدير التشغيل: ${opsName}`, `إجمالي الأفرع التابعة: <b>${opsBranches.length} مطعم</b> | إجمالي الشكاوى: <b>${opsComplaints.length} شكوى</b>`)}
-                    <table class="pdf-table">
-                        <thead>
-                            <tr>
-                                <th style="padding:4px;">اسم المطعم</th>
-                                <th style="padding:4px;">مشرف المنطقة</th>
-                                <th style="padding:4px;">عدد الشكاوى</th>
-                                <th style="padding:4px;">نسبة مساهمة المطعم</th>
-                                <th style="padding:4px;">حالة الفرع</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-            `;
-
-            const totalC = opsComplaints.length || 1;
+                    ${getHeaderHTML(`تقرير تقييم أداء مجموعة مدير التشغيل: ${opsName}`, `الفترة من <b>${from}</b> إلى <b>${to}</b> | إجمالي الأفرع التابعة: <b>${opsBranches.length} مطعم</b> | إجمالي الشكاوى: <b>${opsComplaints.length} شكوى</b>`)}
+                    <table class="pdf-table"><thead><tr>
+                        <th style="padding:4px;">اسم المطعم</th><th style="padding:4px;">مشرف المنطقة</th><th style="padding:4px;">عدد الشكاوى</th><th style="padding:4px;">نسبة مساهمة المطعم</th><th style="padding:4px;">حالة الفرع</th>
+                    </tr></thead><tbody>`;
+            const totalC = opsComplaints.length;
             opsBranches.forEach(b => {
                 const cnt = opsComplaints.filter(c => c.branch === b.name).length;
-                const ratio = cnt > 0 ? '%' + ((cnt / totalC) * 100).toFixed(1) : '-';
-                
-                let status = '';
-                if (cnt === 0) {
-                    status = '<span style="color:#16a34a; font-weight:bold;">ممتاز</span>';
-                } else if (cnt === 1) {
-                    status = '<span style="color:#d97706; font-weight:bold;">يحتاج متابعة</span>';
-                } else {
-                    status = '<span style="color:#dc2626; font-weight:bold;">يحتاج متابعة عاجلة</span>';
-                }
-
-                html += `
-                    <tr>
-                        <td style="font-weight:bold; text-align:right; padding:3.5px 8px; vertical-align:middle;">${b.name}</td>
-                        <td style="padding:3.5px; vertical-align:middle;">${b.manager}</td>
-                        <td style="padding:3.5px; vertical-align:middle;" class="report-num">${cnt === 0 ? '-' : cnt}</td>
-                        <td style="padding:3.5px; vertical-align:middle;" class="report-num">${ratio}</td>
-                        <td style="padding:3.5px; vertical-align:middle;">${status}</td>
-                    </tr>
-                `;
+                const ratio = cnt > 0 && totalC > 0 ? '%' + ((cnt / totalC) * 100).toFixed(1) : '-';
+                const status = cnt === 0
+                    ? '<span style="color:#16a34a;font-weight:bold;">ممتاز</span>'
+                    : cnt === 1
+                        ? '<span style="color:#d97706;font-weight:bold;">يحتاج متابعة</span>'
+                        : '<span style="color:#dc2626;font-weight:bold;">يحتاج متابعة عاجلة</span>';
+                html += `<tr><td style="font-weight:bold;text-align:right;padding:3.5px 8px;vertical-align:middle;">${b.name}</td><td style="padding:3.5px;vertical-align:middle;">${b.manager}</td><td style="padding:3.5px;vertical-align:middle;" class="report-num">${cnt || '-'}</td><td style="padding:3.5px;vertical-align:middle;" class="report-num">${ratio}</td><td style="padding:3.5px;vertical-align:middle;">${status}</td></tr>`;
             });
-
-            html += `
-                        <tr style="background:#f1f5f9; font-weight:bold;">
-                            <td colspan="2" style="text-align:right; padding:5px 8px; vertical-align:middle;">إجمالي مجموعة ${opsName}</td>
-                            <td style="padding:5px; vertical-align:middle;" class="report-num">${opsComplaints.length === 0 ? '-' : opsComplaints.length}</td>
-                            <td style="padding:5px; vertical-align:middle;" class="report-num">100%</td>
-                            <td style="padding:5px; vertical-align:middle;">-</td>
-                        </tr>
-                        </tbody>
-                    </table>
-                </div>
-            `;
+            html += `<tr style="background:#f1f5f9;font-weight:bold;"><td colspan="2" style="text-align:right;padding:5px 8px;vertical-align:middle;">إجمالي مجموعة ${opsName}</td><td style="padding:5px;vertical-align:middle;" class="report-num">${opsComplaints.length || '-'}</td><td style="padding:5px;vertical-align:middle;" class="report-num">${totalC ? '100%' : '-'}</td><td style="padding:5px;vertical-align:middle;">-</td></tr></tbody></table></div>`;
             container.innerHTML = html;
         }
 
         function renderSupervisorPeriodReport(container) {
             const manager = document.getElementById('report_supervisor')?.value || '';
-            const from = document.getElementById('filter_from').value || '0000-01-01';
-            const to = document.getElementById('filter_to').value || '9999-12-31';
-            const rows = window.complaints.filter(c => (!manager || c.manager === manager) && c.date >= from && c.date <= to).sort((a,b)=>a.date.localeCompare(b.date));
+            const { from, to } = getCurrentReportDateRange();
+            const rows = getComplaintsInReportRange().filter(c => !manager || c.manager === manager).sort((a,b)=>a.date.localeCompare(b.date));
             const byBranch = {}; const byType = {};
             rows.forEach(c => { byBranch[c.branch]=(byBranch[c.branch]||0)+1; (c.types||[]).forEach(t=>byType[t]=(byType[t]||0)+1); });
             let html = `<div class="pdf-page-landscape shadow-xl">${getHeaderHTML('تقرير شكاوى مشرف خلال فترة محددة', `المشرف: <b>${manager || 'كل المشرفين'}</b> | من <b>${from}</b> إلى <b>${to}</b> | إجمالي الشكاوى: <b>${rows.length}</b>`)}
@@ -2321,15 +2320,11 @@
         }
 
         function renderSourcePeriodReport(container) {
-            const from = document.getElementById('filter_from').value || '0000-01-01';
-            const to = document.getElementById('filter_to').value || '9999-12-31';
-            const rows = window.complaints.filter(c => (c.date || '') >= from && (c.date || '') <= to);
+            const { from, to } = getCurrentReportDateRange();
+            const rows = getComplaintsInReportRange();
             const sources = ['نايف', 'طلبات', 'كيتا'];
             const counts = Object.fromEntries(sources.map(source => [source, 0]));
-            rows.forEach(c => {
-                const source = c.source || 'نايف';
-                if (counts[source] !== undefined) counts[source]++;
-            });
+            rows.forEach(c => { const source = c.source || 'نايف'; if (counts[source] !== undefined) counts[source]++; });
             const total = sources.reduce((sum, source) => sum + counts[source], 0);
             let html = `<div class="pdf-page-portrait shadow-xl">${getHeaderHTML('تقرير توزيع الشكاوى حسب المصدر', `الفترة من <b>${from}</b> إلى <b>${to}</b> | إجمالي الشكاوى: <b>${total}</b>`)}
                 <table class="pdf-table"><thead><tr><th>م</th><th>مصدر الشكوى</th><th>عدد الشكاوى</th><th>النسبة من الإجمالي</th></tr></thead><tbody>`;
@@ -2338,218 +2333,27 @@
                 const ratio = total ? (count / total * 100).toFixed(1) + '%' : '0%';
                 html += `<tr><td class="report-num">${index + 1}</td><td style="font-weight:bold">${source}</td><td class="report-num">${count}</td><td class="report-num">${ratio}</td></tr>`;
             });
-            html += `<tr style="font-weight:900;background:#dbeafe"><td colspan="2">الإجمالي العام</td><td class="report-num">${total}</td><td class="report-num">${total ? '100%' : '0%'}</td></tr>`;
-            html += `</tbody></table></div>`;
+            html += `<tr style="font-weight:900;background:#dbeafe"><td colspan="2">الإجمالي العام</td><td class="report-num">${total}</td><td class="report-num">${total ? '100%' : '0%'}</td></tr></tbody></table></div>`;
             container.innerHTML = html;
         }
 
         function renderReport4(container) {
+            const { from, to } = getCurrentReportDateRange();
+            const periodComplaints = getComplaintsInReportRange();
             const counts = {};
-            window.complaints.forEach(c => { counts[c.branch] = (counts[c.branch] || 0) + 1; });
+            periodComplaints.forEach(c => { counts[c.branch] = (counts[c.branch] || 0) + 1; });
             const sorted = Object.keys(counts).sort((a,b) => counts[b] - counts[a]);
-
             let html = `
                 <div class="pdf-page-portrait shadow-xl">
-                    ${getHeaderHTML('تقرير الأفرع الأكثر تسجيل للشكاوى والملاحظات', 'ترتيب الأفرع تنازلياً حسب عدد الشكاوى المسجلة')}
-                    <table class="pdf-table">
-                        <thead>
-                            <tr>
-                                <th>الترتيب</th>
-                                <th>اسم المطعم / الفرع</th>
-                                <th>مشرف المنطقة</th>
-                                <th>مدير التشغيل</th>
-                                <th>إجمالي الشكاوى</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-            `;
-
+                    ${getHeaderHTML('تقرير الأفرع الأكثر تسجيل للشكاوى والملاحظات', `ترتيب الأفرع تنازلياً حسب عدد الشكاوى | الفترة من <b>${from}</b> إلى <b>${to}</b> | الإجمالي: <b>${periodComplaints.length}</b>`)}
+                    <table class="pdf-table"><thead><tr><th>الترتيب</th><th>اسم المطعم / الفرع</th><th>مشرف المنطقة</th><th>مدير التشغيل</th><th>إجمالي الشكاوى خلال الفترة</th></tr></thead><tbody>`;
             sorted.forEach((bName, idx) => {
                 const bObj = window.branches.find(x => x.name === bName) || {};
-                html += `
-                    <tr>
-                        <td class="report-num">${idx + 1}</td>
-                        <td style="font-weight:bold;">${bName}</td>
-                        <td>${bObj.manager || '-'}</td>
-                        <td>${bObj.ops || '-'}</td>
-                        <td style="color:#b91c1c;" class="report-num">${counts[bName]}</td>
-                    </tr>
-                `;
+                html += `<tr><td class="report-num">${idx + 1}</td><td style="font-weight:bold;">${bName}</td><td>${bObj.manager || '-'}</td><td>${bObj.ops || '-'}</td><td style="color:#b91c1c;" class="report-num">${counts[bName]}</td></tr>`;
             });
-
+            if (!sorted.length) html += `<tr><td colspan="5" style="text-align:center;color:#64748b;">لا توجد شكاوى خلال الفترة المحددة</td></tr>`;
             html += `</tbody></table></div>`;
             container.innerHTML = html;
-        }
-
-        async function buildPdfPageBlocks(sourceElements) {
-            const staging = document.createElement('div');
-            staging.style.cssText = 'position:fixed;left:-20000px;top:0;z-index:-1;background:#fff;';
-            document.body.appendChild(staging);
-
-            const output = [];
-            try {
-                for (const source of sourceElements) {
-                    if (source.getAttribute('data-keep-together') === 'true') {
-                        const clone = source.cloneNode(true);
-                        clone.style.margin = '0';
-                        staging.appendChild(clone);
-                        output.push({ element: clone.cloneNode(true), isLandscape: source.classList.contains('pdf-page-landscape') });
-                        staging.removeChild(clone);
-                        continue;
-                    }
-
-                    const sourceWidth = Math.round(source.getBoundingClientRect().width || (source.classList.contains('pdf-page-landscape') ? 1123 : 794));
-                    const isLandscape = source.classList.contains('pdf-page-landscape');
-                    const maxHeight = Math.floor(sourceWidth * (isLandscape ? 794 / 1123 : 1123 / 794) - 48);
-                    const tables = Array.from(source.querySelectorAll('table'));
-
-                    if (!tables.length) {
-                        const clone = source.cloneNode(true);
-                        clone.style.margin = '0';
-                        staging.appendChild(clone);
-                        output.push({ element: clone.cloneNode(true), isLandscape });
-                        staging.removeChild(clone);
-                        continue;
-                    }
-
-                    const sourceChildren = Array.from(source.children);
-                    const firstHeader = sourceChildren.find(el => !el.matches('table'));
-                    for (let tableIndex = 0; tableIndex < tables.length; tableIndex++) {
-                        const table = tables[tableIndex];
-                        const tableIndexInParent = sourceChildren.indexOf(table);
-                        let prefixNodes = [];
-
-                        if (tableIndex === 0) {
-                            prefixNodes = sourceChildren.slice(0, tableIndexInParent);
-                        } else {
-                            if (firstHeader) prefixNodes.push(firstHeader);
-                            const previousHeading = sourceChildren.slice(0, tableIndexInParent)
-                                .reverse().find(el => /^H[1-6]$/.test(el.tagName));
-                            if (previousHeading && previousHeading !== firstHeader) prefixNodes.push(previousHeading);
-                        }
-
-                        const rows = Array.from(table.querySelectorAll('tbody tr'));
-                        const thead = table.querySelector('thead');
-                        let rowIndex = 0;
-
-                        do {
-                            const page = source.cloneNode(false);
-                            page.style.width = sourceWidth + 'px';
-                            page.style.margin = '0';
-                            page.style.height = 'auto';
-                            page.style.minHeight = '0';
-                            page.style.boxSizing = 'border-box';
-                            prefixNodes.forEach(node => page.appendChild(node.cloneNode(true)));
-
-                            const tableClone = table.cloneNode(false);
-                            tableClone.style.width = '100%';
-                            tableClone.style.tableLayout = getComputedStyle(table).tableLayout || 'auto';
-                            if (thead) tableClone.appendChild(thead.cloneNode(true));
-                            const tbodyClone = document.createElement('tbody');
-                            tableClone.appendChild(tbodyClone);
-                            page.appendChild(tableClone);
-
-                            staging.appendChild(page);
-                            let addedRows = 0;
-
-                            while (rowIndex < rows.length) {
-                                const rowClone = rows[rowIndex].cloneNode(true);
-                                rowClone.style.breakInside = 'avoid';
-                                rowClone.style.pageBreakInside = 'avoid';
-                                tbodyClone.appendChild(rowClone);
-
-                                const currentHeight = page.getBoundingClientRect().height;
-                                if (currentHeight > maxHeight && addedRows > 0) {
-                                    tbodyClone.removeChild(rowClone);
-                                    break;
-                                }
-                                rowIndex++;
-                                addedRows++;
-
-                                if (currentHeight > maxHeight && addedRows === 1) break;
-                            }
-
-                            if (rows.length === 0) rowIndex = 1;
-                            output.push({ element: page.cloneNode(true), isLandscape });
-                            staging.removeChild(page);
-                        } while (rowIndex < rows.length);
-                    }
-                }
-            } finally {
-                staging.remove();
-            }
-            return output;
-        }
-
-        async function savePdfFromReportElements(sourceElements, fileName, logTitle) {
-            if (!sourceElements || !sourceElements.length) {
-                alert('لا يوجد تقرير جاهز للتصدير.');
-                return;
-            }
-
-            let staging = null;
-            try {
-                const pages = await buildPdfPageBlocks(sourceElements);
-                const { jsPDF } = window.jspdf;
-                let pdf = null;
-
-                staging = document.createElement('div');
-                staging.style.cssText = 'position:fixed;left:-20000px;top:0;background:#fff;';
-                document.body.appendChild(staging);
-
-                for (let i = 0; i < pages.length; i++) {
-                    const { element, isLandscape } = pages[i];
-                    staging.appendChild(element);
-
-                    const canvas = await html2canvas(element, {
-                        scale: 2.5,
-                        useCORS: true,
-                        logging: false,
-                        backgroundColor: '#ffffff',
-                        windowWidth: element.scrollWidth
-                    });
-
-                    if (!pdf) {
-                        pdf = new jsPDF({
-                            orientation: isLandscape ? 'landscape' : 'portrait',
-                            unit: 'pt',
-                            format: 'a4',
-                            compress: true
-                        });
-                    } else {
-                        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
-                    }
-
-                    const pageWidth = pdf.internal.pageSize.getWidth();
-                    const pageHeight = pdf.internal.pageSize.getHeight();
-                    const margin = 18;
-                    const availableWidth = pageWidth - margin * 2;
-                    const availableHeight = pageHeight - margin * 2;
-                    const ratio = Math.min(availableWidth / canvas.width, availableHeight / canvas.height);
-                    const imageWidth = canvas.width * ratio;
-                    const imageHeight = canvas.height * ratio;
-                    const x = (pageWidth - imageWidth) / 2;
-
-                    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', x, margin, imageWidth, imageHeight, undefined, 'FAST');
-                    pdf.setFontSize(7.5);
-                    pdf.setTextColor(120, 120, 120);
-                    pdf.text(`صفحة ${i + 1} من ${pages.length}`, pageWidth / 2, pageHeight - 7, { align: 'center' });
-
-                    staging.removeChild(element);
-                }
-
-                if (pdf) {
-                    const pdfBlobUrl = pdf.output('bloburl');
-                    window.open(pdfBlobUrl, '_blank');
-                    
-                    pdf.save(fileName);
-                }
-            } catch (err) {
-                console.error('PDF export error:', err);
-                alert('حدث خطأ أثناء تجهيز ملف PDF. يرجى المحاولة مرة أخرى.');
-            } finally {
-                if (staging) staging.remove();
-            }
         }
 
         window.exportReportPDF = async function() {
