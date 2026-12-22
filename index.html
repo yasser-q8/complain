@@ -36,6 +36,15 @@
             transition: all 0.2s ease;
         }
 
+        .period-preset-btn {
+            border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+            border-radius: 0.5rem; padding: 0.38rem 0.72rem; font-size: 0.72rem;
+            font-weight: 800; transition: all 0.15s ease;
+        }
+        .period-preset-btn:hover { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+        .period-preset-btn.is-active { background: #fee2e2; border-color: #ef4444; color: #991b1b; box-shadow: 0 0 0 2px rgba(239,68,68,.14); }
+        #topSelectedDateBar input { min-width: 150px; }
+
         .signature-card {
             position: fixed;
             bottom: 12px;
@@ -175,17 +184,24 @@
                 <button onclick="showTab('entry')" id="btn-entry" class="nav-btn bg-red-900 text-white rounded-lg shadow"><i class="fa-solid fa-plus-circle ml-1"></i> تسجيل شكوى</button>
                 <button onclick="showTab('reports')" id="btn-reports" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-file-invoice ml-1"></i> التقارير والـ PDF</button>
                 <button onclick="showTab('list')" id="btn-list" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-list-check ml-1"></i> سجل الشكاوى</button>
-                <button onclick="checkPasswordAndShowTab('audit')" id="btn-audit" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-shield-halved ml-1"></i> سجل الحركات</button>
                 <button onclick="showTab('settings')" id="btn-settings" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-gears ml-1"></i> الإعدادات</button>
                 <button onclick="logoutSystem()" class="nav-btn bg-slate-900 hover:bg-black text-white rounded-lg ml-2"><i class="fa-solid fa-right-from-bracket ml-1"></i> خروج</button>
             </div>
         </div>
     </header>
 
+    <!-- Selected report date: displayed once at the top of the screen -->
+    <div id="topSelectedDateBar" class="bg-white border-b border-slate-200 shadow-sm no-print">
+        <div class="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center gap-2">
+            <label for="filter_date" class="text-xs font-bold text-slate-600">تاريخ اليوم المحدد</label>
+            <input type="date" id="filter_date" onchange="markActivePeriodPreset('[data-report-period-preset]', 'custom'); renderActiveReport()" class="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-slate-50 text-slate-800">
+        </div>
+    </div>
+
     <main class="max-w-7xl mx-auto px-4 py-5">
 
         <!-- STATS CARDS -->
-        <div id="statsCardsContainer" class="hidden grid grid-cols-4 gap-2 md:gap-3 mb-6 no-print">
+        <div id="statsCardsContainer" class="hidden grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 md:gap-3 mb-6 no-print">
             <div onclick="goToRecordListWithFilter('all')" class="bg-white p-2.5 rounded-xl shadow-sm border-r-4 border-red-600 stat-card-float cursor-pointer hover:bg-slate-50 transition">
                 <div class="flex justify-between items-center">
                     <div>
@@ -220,6 +236,15 @@
                         <h3 id="stat_service" class="text-base md:text-xl font-black text-slate-800">0</h3>
                     </div>
                     <div class="bg-emerald-100 p-2 rounded-full text-emerald-600"><i class="fa-solid fa-truck-fast text-sm md:text-base"></i></div>
+                </div>
+            </div>
+            <div onclick="showTab('list')" class="bg-white p-2.5 rounded-xl shadow-sm border-r-4 border-violet-500 stat-card-float cursor-pointer hover:bg-slate-50 transition" style="animation-delay: 1.2s;">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <p class="text-[10px] md:text-xs font-bold text-slate-500">إجمالي الفترة المحددة</p>
+                        <h3 id="stat_period_total" class="text-base md:text-xl font-black text-slate-800">0</h3>
+                    </div>
+                    <div class="bg-violet-100 p-2 rounded-full text-violet-600"><i class="fa-solid fa-calendar-check text-sm md:text-base"></i></div>
                 </div>
             </div>
         </div>
@@ -310,17 +335,15 @@
                             <option value="rep_source_period">10. تقرير توزيع الشكاوى حسب المصدر خلال فترة</option>
                         </select>
                     </div>
-                    <div>
-                        <label class="text-xs font-bold text-slate-500 block mb-1">تاريخ اليوم المحدد</label>
-                        <input type="date" id="filter_date" onchange="renderActiveReport()" class="border border-slate-300 rounded-lg p-2 text-sm">
-                    </div>
-                    <div>
-                        <label class="text-xs font-bold text-slate-500 block mb-1">من تاريخ</label>
-                        <input type="date" id="filter_from" onchange="renderActiveReport()" class="border border-slate-300 rounded-lg p-2 text-sm">
-                    </div>
-                    <div>
-                        <label class="text-xs font-bold text-slate-500 block mb-1">إلى تاريخ</label>
-                        <input type="date" id="filter_to" onchange="renderActiveReport()" class="border border-slate-300 rounded-lg p-2 text-sm">
+                    <div id="reportCustomDateFields" class="flex flex-wrap items-end gap-3" style="display:none">
+                        <div>
+                            <label class="text-xs font-bold text-slate-500 block mb-1">من تاريخ</label>
+                            <input type="date" id="filter_from" onchange="setCustomDateFieldsVisibility('report', true); markActivePeriodPreset('[data-report-period-preset]', 'custom'); renderActiveReport()" class="border border-slate-300 rounded-lg p-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-slate-500 block mb-1">إلى تاريخ</label>
+                            <input type="date" id="filter_to" onchange="setCustomDateFieldsVisibility('report', true); markActivePeriodPreset('[data-report-period-preset]', 'custom'); renderActiveReport()" class="border border-slate-300 rounded-lg p-2 text-sm">
+                        </div>
                     </div>
                     <div>
                         <label class="text-xs font-bold text-slate-500 block mb-1">المشرف المحدد</label>
@@ -329,6 +352,17 @@
                 </div>
 
                 <button onclick="exportReportPDF()" class="bg-blue-800 hover:bg-blue-900 text-white font-bold px-5 py-2.5 rounded-lg text-sm shadow flex items-center transition"><i class="fa-solid fa-file-pdf text-lg ml-2"></i> تصدير وفتح التقرير PDF</button>
+            </div>
+
+            <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 flex flex-wrap items-center gap-2 no-print">
+                <span class="text-xs font-bold text-slate-600 ml-1">فترة سريعة:</span>
+                <button type="button" data-report-period-preset="yesterday" data-period-key="yesterday" onclick="applyReportPeriodPreset('yesterday')" class="period-preset-btn">شكاوى أمس</button>
+                <button type="button" data-report-period-preset="today" data-period-key="today" onclick="applyReportPeriodPreset('today')" class="period-preset-btn">شكاوى اليوم</button>
+                <button type="button" data-report-period-preset="last7" data-period-key="last7" onclick="applyReportPeriodPreset('last7')" class="period-preset-btn">آخر 7 أيام</button>
+                <button type="button" data-report-period-preset="currentMonth" data-period-key="currentMonth" onclick="applyReportPeriodPreset('currentMonth')" class="period-preset-btn">الشهر الحالي</button>
+                <button type="button" data-report-period-preset="previousMonth" data-period-key="previousMonth" onclick="applyReportPeriodPreset('previousMonth')" class="period-preset-btn">الشهر السابق</button>
+                <button type="button" data-report-period-preset="custom" data-period-key="custom" onclick="applyReportPeriodPreset('custom')" class="period-preset-btn">تخصيص فترة</button>
+                <span class="text-[10px] text-slate-500">يمكنك أيضاً تعديل حقلي من تاريخ وإلى تاريخ يدوياً.</span>
             </div>
 
             <!-- Report Rendering Box -->
@@ -347,15 +381,26 @@
                     <span id="list_count" class="bg-red-100 text-red-800 text-xs font-extrabold px-3 py-1 rounded-full">0 شكوى</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-bold text-slate-600">فلتر الفترة من:</span>
-                    <input type="date" id="list_from" class="border border-slate-300 rounded p-1 text-xs">
-                    <span class="text-xs">إلى</span>
-                    <input type="date" id="list_to" class="border border-slate-300 rounded p-1 text-xs">
-                    <button onclick="applyComplaintListFilters()" class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded text-xs font-bold shadow"><i class="fa-solid fa-filter ml-1"></i> إظهار الشكاوى</button>
+                    <div id="listCustomDateFields" class="flex flex-wrap items-center gap-2" style="display:none">
+                        <span class="text-xs font-bold text-slate-600">فلتر الفترة من:</span>
+                        <input type="date" id="list_from" onchange="setCustomDateFieldsVisibility('list', true); markActivePeriodPreset('[data-list-period-preset]', 'custom'); renderComplaintsList()" class="border border-slate-300 rounded p-1 text-xs">
+                        <span class="text-xs">إلى</span>
+                        <input type="date" id="list_to" onchange="setCustomDateFieldsVisibility('list', true); markActivePeriodPreset('[data-list-period-preset]', 'custom'); renderComplaintsList()" class="border border-slate-300 rounded p-1 text-xs">
+                    </div>
                     <button onclick="resetListFilter()" class="bg-slate-200 hover:bg-slate-300 px-2 py-1 rounded text-xs font-bold">الكل</button>
                     <button onclick="exportComplaintsPDF()" class="bg-blue-800 hover:bg-blue-900 text-white font-bold px-3 py-1.5 rounded text-xs shadow flex items-center"><i class="fa-solid fa-file-pdf ml-1"></i> تصدير PDF</button>
                     <button id="btn-export-complaints-xlsx" onclick="exportComplaintsXLSX()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1.5 rounded text-xs shadow flex items-center"><i class="fa-solid fa-file-excel ml-1"></i> تصدير Excel</button>
                 </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 mb-4 no-print">
+                <span class="text-xs font-bold text-slate-600 ml-1">فترة سريعة:</span>
+                <button type="button" data-list-period-preset="yesterday" data-period-key="yesterday" onclick="applyComplaintListPeriodPreset('yesterday')" class="period-preset-btn">شكاوى أمس</button>
+                <button type="button" data-list-period-preset="today" data-period-key="today" onclick="applyComplaintListPeriodPreset('today')" class="period-preset-btn">شكاوى اليوم</button>
+                <button type="button" data-list-period-preset="last7" data-period-key="last7" onclick="applyComplaintListPeriodPreset('last7')" class="period-preset-btn">آخر 7 أيام</button>
+                <button type="button" data-list-period-preset="currentMonth" data-period-key="currentMonth" onclick="applyComplaintListPeriodPreset('currentMonth')" class="period-preset-btn">الشهر الحالي</button>
+                <button type="button" data-list-period-preset="previousMonth" data-period-key="previousMonth" onclick="applyComplaintListPeriodPreset('previousMonth')" class="period-preset-btn">الشهر السابق</button>
+                <button type="button" data-list-period-preset="custom" data-period-key="custom" onclick="applyComplaintListPeriodPreset('custom')" class="period-preset-btn">تخصيص فترة</button>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -365,10 +410,6 @@
                     <button type="button" data-complaint-source-filter="نايف" onclick="setComplaintSourceFilter('نايف')" class="source-filter-btn bg-red-100 text-red-800 px-3 py-1.5 rounded-lg text-xs font-bold">شكاوى نايف</button>
                     <button type="button" data-complaint-source-filter="طلبات" onclick="setComplaintSourceFilter('طلبات')" class="source-filter-btn bg-orange-100 text-orange-800 px-3 py-1.5 rounded-lg text-xs font-bold">شكاوى طلبات</button>
                     <button type="button" data-complaint-source-filter="كيتا" onclick="setComplaintSourceFilter('كيتا')" class="source-filter-btn bg-indigo-100 text-indigo-800 px-3 py-1.5 rounded-lg text-xs font-bold">شكاوى كيتا</button>
-                </div>
-                <div class="bg-gradient-to-l from-red-50 to-white border border-red-200 border-r-4 border-r-red-600 rounded-xl px-5 py-2.5 min-w-[190px] shadow-sm">
-                    <div id="list_period_label" class="text-[11px] font-bold text-slate-500">إجمالي الشكاوى للفترة المحددة</div>
-                    <div class="flex items-baseline gap-2"><strong id="list_period_total" class="text-2xl font-black text-red-800">0</strong><span class="text-xs font-bold text-slate-500">شكوى</span></div>
                 </div>
             </div>
 
@@ -393,38 +434,7 @@
             </div>
         </section>
 
-        <!-- TAB 4: AUDIT TRAIL -->
-        <section id="tab-audit" class="hidden bg-white rounded-xl shadow-md p-6">
-            <div class="flex flex-wrap justify-between items-center border-b pb-3 mb-4 gap-2">
-                <h2 class="text-base font-bold text-slate-800 flex items-center">
-                    <i class="fa-solid fa-shield-halved text-red-600 ml-2"></i> سجل الحركات (بيانات الأجهزة والعمليات)
-                </h2>
-                <div class="w-full md:w-72">
-                    <div class="flex flex-wrap gap-2">
-                        <input type="text" id="auditSearch" onkeyup="renderAuditTable()" placeholder="بحث شامل في الحركات بالحرف..." class="border border-slate-300 rounded-lg p-2 text-xs flex-1">
-                        <button onclick="deleteSelectedAuditLogs()" class="bg-red-600 hover:bg-red-700 text-white rounded-lg px-3 py-2 text-xs font-bold">حذف الحركات المحددة</button>
-                        <button onclick="toggleAllAuditChecks(this)" class="bg-slate-200 hover:bg-slate-300 rounded-lg px-3 py-2 text-xs font-bold">تحديد الكل</button>
-                    </div>
-                </div>
-            </div>
-            <div class="overflow-x-auto max-h-[500px]">
-                <table class="w-full text-xs text-right border-collapse">
-                    <thead class="bg-slate-800 text-white sticky top-0">
-                        <tr>
-                            <th class="p-2.5">اختيار</th>
-                            <th class="p-2.5">م</th>
-                            <th class="p-2.5">التاريخ والوقت</th>
-                            <th class="p-2.5">نوع الحركة</th>
-                            <th class="p-2.5">بيانات الجهاز المستخدم</th>
-                            <th class="p-2.5">تفاصيل الحركة</th>
-                        </tr>
-                    </thead>
-                    <tbody id="auditTableBody" class="divide-y divide-slate-200"></tbody>
-                </table>
-            </div>
-        </section>
-
-        <!-- TAB 5: SETTINGS -->
+        <!-- TAB 4: SETTINGS -->
         <section id="tab-settings" class="hidden bg-white rounded-xl shadow-md p-6 space-y-6">
             <h2 class="text-base font-bold text-slate-800 border-b pb-3 flex items-center">
                 <i class="fa-solid fa-sliders text-red-600 ml-2"></i> الإعدادات المتقدمة وإدارة المشرفين ومديري التشغيل وأنواع الشكاوى والأفرع
@@ -622,7 +632,7 @@
     <!-- Firebase: per-record storage, safe legacy migration, realtime sync -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, collection, onSnapshot, runTransaction, addDoc, deleteDoc, serverTimestamp, query, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, collection, onSnapshot, runTransaction, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
         const firebaseConfig = {
@@ -647,7 +657,7 @@
         }
         const auth = getAuth(app);
         window.db = db;
-        let stopComplaints = null, stopSettings = null, stopLogs = null;
+        let stopComplaints = null, stopSettings = null;
         let cloudReady = false;
         const status = (msg, ok=false) => {
             const el = document.getElementById('cloudStatus');
@@ -663,7 +673,7 @@
         const cacheAll = () => {
             safeLocal('naif_branches', window.branches || []); safeLocal('naif_complaints', window.complaints || []);
             safeLocal('naif_supervisors', window.supervisors || []); safeLocal('naif_ops_managers', window.opsManagers || []);
-            safeLocal('naif_comp_types', window.complaintTypes || []); safeLocal('naif_audit', window.auditLogs || []);
+            safeLocal('naif_comp_types', window.complaintTypes || []);
         };
         const complaintRef = id => doc(db, 'complaints', cleanId(id));
 
@@ -712,9 +722,7 @@
                 };
                 await setDoc(settingsRef, settings);
             }
-            // Preserve old audit log entries individually without replacing newer ones.
-            const oldLogs = [...(legacy.auditLogs || []), ...(JSON.parse(localStorage.getItem('naif_audit') || '[]'))];
-            for (const log of oldLogs) if (log && log.id != null) await createIfMissing(log.id, log, 'audit_logs');
+            // تم إيقاف سجل الحركات؛ لا يتم ترحيل أي سجل قديم أو إنشاء سجلات جديدة.
             localStorage.setItem('naif_migration_v2_done', '1');
             status(`تم فحص الترحيل: ${migrated} شكوى جديدة، ${conflicts} نسخة محلية مختلفة محفوظة للمراجعة.`, true);
         }
@@ -744,10 +752,6 @@
             if (settingsTimer) clearTimeout(settingsTimer);
             settingsTimer = setTimeout(() => window.saveSettingsCloud().catch(e => { console.error(e); status('تعذر حفظ الإعدادات على السحابة'); }), 700);
         };
-        window.writeAuditCloud = async function(log) {
-            if (!cloudReady) return;
-            await setDoc(doc(db, 'audit_logs', cleanId(log.id)), { ...log, createdAt: serverTimestamp(), deviceKey }, { merge: true });
-        };
         window.syncToFirebase = async function() { await window.saveSettingsCloud(); };
         window.manualCloudSync = async function() { status('المزامنة تلقائية؛ لا يلزم الضغط على زر.'); };
 
@@ -776,18 +780,7 @@
                     if (!document.getElementById('tab-reports')?.classList.contains('hidden') && window.renderActiveReport) window.renderActiveReport();
                     status(`متصل – ${window.complaints.length} شكوى مستلمة من السحابة`, true);
                 }, err => { console.error(err); status('خطأ في استقبال الشكاوى من Firebase'); });
-                // Audit history is intentionally subscribed only when its tab is opened.
-                // The 3000-record ceiling and real-time updates are preserved.
-                window.ensureAuditListener = function() {
-                    if (stopLogs) return;
-                    stopLogs = onSnapshot(query(collection(db, 'audit_logs'), orderBy('createdAt','desc'), limit(3000)), snap => {
-                        window.auditLogs = snap.docs.map(d => d.data());
-                        safeLocal('naif_audit', window.auditLogs);
-                        if (window.renderAuditTable) window.renderAuditTable();
-                    }, err => console.warn('Audit listener:', err));
-                };
                 window.firebaseReady = true;
-                if (!document.getElementById('tab-audit')?.classList.contains('hidden') && window.ensureAuditListener) window.ensureAuditListener();
             } catch (err) {
                 console.error('Firebase startup failed:', err);
                 cloudReady = false;
@@ -904,10 +897,6 @@
             { id: 2, date: '2026-10-01', source: 'نايف', branch: 'صباح السالم', manager: 'محمد أنور', ops: 'هاني عبدالله', phone: '66637172', details: 'العميل يشتكي من عوار بالبطن', types: ['غير مطابق للمواصفات'], image: '' }
         ];
 
-        window.auditLogs = JSON.parse(localStorage.getItem('naif_audit')) || [
-            { id: 1, time: '2026-10-01 08:00:00', device: 'كمبيوتر مكتبي / لابتوب - Google Chrome (Win32)', type: 'بدء النظام', details: 'تم تهيئة النظام ومزامنة السحابة بنجاح.' }
-        ];
-
         let currentUserLevel = null;
         const PASS_LEVEL_1 = "885522";
         const PASS_LEVEL_2 = "123";
@@ -948,43 +937,24 @@
             document.getElementById('filter_to').value = todayStr;
             document.getElementById('list_from').value = monthStart;
             document.getElementById('list_to').value = todayStr;
+            markActivePeriodPreset('[data-list-period-preset]', 'currentMonth');
+            markActivePeriodPreset('[data-report-period-preset]', 'currentMonth');
+            setCustomDateFieldsVisibility('list', false);
+            setCustomDateFieldsVisibility('report', false);
 
             updateStats();
             document.getElementById('statsCardsContainer').classList.remove('hidden');
             renderComplaintsList();
-            // Audit records are loaded lazily when an authorized user opens the audit tab.
             renderSettingsUI();
             renderActiveReport();
 
             if (currentUserLevel === 2) {
-                const auditBtn = document.getElementById('btn-audit');
-                if (auditBtn) auditBtn.style.display = 'none';
                 const settingsBtn = document.getElementById('btn-settings');
                 if (settingsBtn) settingsBtn.style.display = 'none';
             } else {
-                const auditBtn = document.getElementById('btn-audit');
-                if (auditBtn) auditBtn.style.display = 'inline-block';
                 const settingsBtn = document.getElementById('btn-settings');
                 if (settingsBtn) settingsBtn.style.display = 'inline-block';
             }
-        }
-
-        function getDeviceInfo() {
-            const ua = navigator.userAgent;
-            let deviceType = "كمبيوتر مكتبي / لابتوب";
-            if (/mobile/i.test(ua)) deviceType = "هاتف محمول";
-            else if (/ipad|tablet/i.test(ua)) deviceType = "جهاز لوحي (Tablet)";
-            
-            let browser = "متصفح غير معروف";
-            if (ua.indexOf("Firefox") > -1) browser = "Mozilla Firefox";
-            else if (ua.indexOf("SamsungBrowser") > -1) browser = "Samsung Internet";
-            else if (ua.indexOf("Opera") > -1 || ua.indexOf("OPR") > -1) browser = "Opera";
-            else if (ua.indexOf("Trident") > -1) browser = "MS Internet Explorer";
-            else if (ua.indexOf("Edge") > -1) browser = "Microsoft Edge";
-            else if (ua.indexOf("Chrome") > -1) browser = "Google Chrome";
-            else if (ua.indexOf("Safari") > -1) browser = "Apple Safari";
-
-            return `${deviceType} - ${browser} (${navigator.platform || 'نظام غير معروف'})`;
         }
 
         window.verifyPassword = function(callback) {
@@ -1016,24 +986,6 @@
             }
         };
 
-        window.checkPasswordAndShowTab = function(tabName) {
-            if (currentUserLevel === 2) {
-                alert("عذراً، صفحة سجل الحركات غير متاحة راجع مسئول مركز التوصيل.");
-                return;
-            }
-            verifyPassword(() => {
-                showTab(tabName);
-            });
-        };
-
-        window.logAction = function(type, details) {
-            const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-            const device = getDeviceInfo();
-            window.auditLogs.unshift({ id: Date.now(), time: now, device, type, details });
-            if (window.auditLogs.length > 3000) window.auditLogs.pop();
-            localStorage.setItem('naif_audit', JSON.stringify(window.auditLogs));
-            if (window.writeAuditCloud) window.writeAuditCloud(window.auditLogs[0]).catch(err => console.error('Audit save failed:', err));
-        };
 
         window.saveDataLocal = function() {
             localStorage.setItem('naif_branches', JSON.stringify(window.branches));
@@ -1196,12 +1148,12 @@
 
         window.showTab = function(tabName) {
             if (currentUserLevel === 2) {
-                if (tabName === 'audit' || tabName === 'settings') {
+                if (tabName === 'settings') {
                     alert("عذراً، هذه الصفحة غير متاحة راجع مسئول مركز التوصيل");
                     return;
                 }
             }
-            ['entry', 'reports', 'list', 'audit', 'settings'].forEach(t => {
+            ['entry', 'reports', 'list', 'settings'].forEach(t => {
                 const tabEl = document.getElementById(`tab-${t}`);
                 if (tabEl) tabEl.classList.add('hidden');
                 const btn = document.getElementById(`btn-${t}`);
@@ -1227,21 +1179,17 @@
 
             if (tabName === 'list') renderComplaintsList();
             if (tabName === 'reports') renderActiveReport();
-            if (tabName === 'audit') { if (window.ensureAuditListener) window.ensureAuditListener(); renderAuditTable(); }
             if (tabName === 'settings') renderSettingsUI();
         };
 
         window.goToRecordListWithFilter = function(mode) {
             showTab('list');
-            const today = new Date();
-            const todayStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
-            
             if (mode === 'today') {
-                document.getElementById('list_from').value = todayStr;
-                document.getElementById('list_to').value = todayStr;
+                window.applyComplaintListPeriodPreset('today');
             } else {
                 document.getElementById('list_from').value = '';
                 document.getElementById('list_to').value = '';
+                markActivePeriodPreset('[data-list-period-preset]', 'custom');
             }
             window.setComplaintSourceFilter('all');
             renderComplaintsList();
@@ -1274,7 +1222,6 @@
                     createdAtClient: new Date().toISOString() };
                 await window.saveComplaintCloud(newC);
                 window.complaints.unshift(newC); window.saveDataLocal();
-                window.logAction('تسجيل شكوى', `تسجيل شكوى (مصدر: ${newC.source}) للفرع (${foundBranch.name}) بإشراف (${foundBranch.manager})`);
                 updateStats(); renderComplaintsList();
                 alert('تم تأكيد حفظ الشكوى على Firebase بنجاح.');
                 this.reset(); const today = new Date();
@@ -1306,7 +1253,85 @@
             });
             document.getElementById('stat_quality').textContent = q;
             document.getElementById('stat_service').textContent = s;
+            if (window.updatePeriodTotalCard) window.updatePeriodTotalCard();
         }
+
+        function localDateString(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function getPresetDateRange(preset) {
+            const now = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            let from = new Date(today), to = new Date(today);
+            if (preset === 'yesterday') {
+                from.setDate(from.getDate() - 1);
+                to = new Date(from);
+            } else if (preset === 'last7') {
+                from.setDate(from.getDate() - 6);
+            } else if (preset === 'currentMonth') {
+                from = new Date(today.getFullYear(), today.getMonth(), 1);
+            } else if (preset === 'previousMonth') {
+                from = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+                to = new Date(today.getFullYear(), today.getMonth(), 0);
+            }
+            return { from: localDateString(from), to: localDateString(to) };
+        }
+
+        function markActivePeriodPreset(selector, preset) {
+            document.querySelectorAll(selector).forEach(button => {
+                button.classList.toggle('is-active', button.getAttribute('data-period-key') === preset);
+            });
+        }
+
+        window.setCustomDateFieldsVisibility = function(scope, visible) {
+            const elementId = scope === 'report' ? 'reportCustomDateFields' : 'listCustomDateFields';
+            const element = document.getElementById(elementId);
+            if (element) element.style.display = visible ? 'flex' : 'none';
+        };
+
+        window.applyComplaintListPeriodPreset = function(preset) {
+            markActivePeriodPreset('[data-list-period-preset]', preset);
+            if (preset === 'custom') {
+                setCustomDateFieldsVisibility('list', true);
+                document.getElementById('list_from').focus();
+                renderComplaintsList();
+                return;
+            }
+            setCustomDateFieldsVisibility('list', false);
+            const range = getPresetDateRange(preset);
+            document.getElementById('list_from').value = range.from;
+            document.getElementById('list_to').value = range.to;
+            renderComplaintsList();
+        };
+
+        window.applyReportPeriodPreset = function(preset) {
+            markActivePeriodPreset('[data-report-period-preset]', preset);
+            if (preset === 'custom') {
+                setCustomDateFieldsVisibility('report', true);
+                document.getElementById('filter_from').focus();
+                renderActiveReport();
+                return;
+            }
+            setCustomDateFieldsVisibility('report', false);
+            const range = getPresetDateRange(preset);
+            document.getElementById('filter_from').value = range.from;
+            document.getElementById('filter_to').value = range.to;
+            document.getElementById('filter_date').value = range.to;
+            renderActiveReport();
+        };
+
+        window.updatePeriodTotalCard = function() {
+            const card = document.getElementById('stat_period_total');
+            if (!card) return;
+            const count = typeof window.getFilteredComplaintsForList === 'function'
+                ? window.getFilteredComplaintsForList().length
+                : (window.complaints || []).length;
+            card.textContent = count;
+        };
 
         window.activeComplaintSourceFilter = 'all';
 
@@ -1353,14 +1378,7 @@
             const filtered = window.getFilteredComplaintsForList();
 
             document.getElementById('list_count').textContent = `${filtered.length} شكوى`;
-            const periodTotal = document.getElementById('list_period_total');
-            if (periodTotal) periodTotal.textContent = filtered.length;
-            const periodLabel = document.getElementById('list_period_label');
-            if (periodLabel) {
-                const sourceText = window.activeComplaintSourceFilter === 'all' ? 'كل المصادر' : `مصدر ${window.activeComplaintSourceFilter}`;
-                const dateText = fromDate || toDate ? `${fromDate || 'البداية'} إلى ${toDate || 'اليوم'}` : 'كل الفترات';
-                periodLabel.textContent = `إجمالي ${sourceText} (${dateText})`;
-            }
+            if (window.updatePeriodTotalCard) window.updatePeriodTotalCard();
 
             filtered.forEach((c, idx) => {
                 const sourceBadge = c.source === 'طلبات' ? 'bg-orange-100 text-orange-800' : (c.source === 'كيتا' ? 'bg-indigo-100 text-indigo-800' : 'bg-red-100 text-red-800');
@@ -1404,6 +1422,8 @@
         window.resetListFilter = function() {
             document.getElementById('list_from').value = '';
             document.getElementById('list_to').value = '';
+            setCustomDateFieldsVisibility('list', false);
+            document.querySelectorAll('[data-list-period-preset]').forEach(button => button.classList.remove('is-active'));
             window.setComplaintSourceFilter('all');
             renderComplaintsList();
         };
@@ -1518,7 +1538,6 @@
                     branch:foundBranch.name, manager:foundBranch.manager, ops:foundBranch.ops, phone:phoneVal,
                     details:document.getElementById('edit_c_details').value.trim(), types, typeIds, image };
                 await window.saveComplaintCloud(updated); window.complaints[idx]=updated; window.saveDataLocal();
-                window.logAction('تعديل شكوى', `تعديل شكوى الفرع (${foundBranch.name}) رقم السجل (${id})`);
                 updateStats(); renderComplaintsList(); renderActiveReport(); closeEditComplaintModal(); alert('تم حفظ التعديلات على Firebase بنجاح.');
             } catch(err) { console.error(err); alert('لم يتم تأكيد حفظ التعديل على Firebase: '+(err.message||err)); }
         };
@@ -1533,54 +1552,10 @@
             try { await window.deleteComplaintCloud(id); } catch(err) { alert('فشل حذف الشكوى من Firebase: '+(err.message||err)); return; }
             window.complaints = window.complaints.filter(c => Number(c.id) !== Number(id));
             window.saveDataLocal();
-            window.logAction('حذف شكوى', `تم حذف شكوى الفرع (${comp ? comp.branch : id}) من سجل الشكاوى`);
             updateStats();
             renderComplaintsList();
             renderActiveReport();
             alert('تم حذف السجل بنجاح.');
-        };
-
-        window.renderAuditTable = function() {
-            const tbody = document.getElementById('auditTableBody');
-            if(!tbody) return;
-            const search = (document.getElementById('auditSearch').value || '').toLowerCase();
-            tbody.innerHTML = '';
-            
-            const filtered = window.auditLogs.filter(a => JSON.stringify(a).toLowerCase().includes(search));
-
-            filtered.forEach((log, idx) => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td class="p-2.5 text-center"><input type="checkbox" class="audit-row-check" value="${String(log.id).replace(/\"/g, '&quot;')}"></td>
-                    <td class="p-2.5 font-bold">${idx + 1}</td>
-                    <td class="p-2.5 font-semibold text-slate-600">${log.time}</td>
-                    <td class="p-2.5"><span class="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded font-bold">${log.type}</span></td>
-                    <td class="p-2.5 text-slate-700 font-mono text-[11px]">${log.device || 'جهاز غير محدد'}</td>
-                    <td class="p-2.5 text-slate-800">${log.details}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-        };
-
-        window.toggleAllAuditChecks = function(button) {
-            const checks = Array.from(document.querySelectorAll('.audit-row-check'));
-            const shouldCheck = checks.some(c => !c.checked);
-            checks.forEach(c => c.checked = shouldCheck);
-            if (button) button.textContent = shouldCheck ? 'إلغاء التحديد' : 'تحديد الكل';
-        };
-
-        window.deleteSelectedAuditLogs = function() {
-            const selected = Array.from(document.querySelectorAll('.audit-row-check:checked')).map(c => c.value);
-            if (!selected.length) { alert('حدد حركة واحدة على الأقل للحذف.'); return; }
-            if (!confirm(`سيتم حذف ${selected.length} حركة. هل تريد المتابعة؟`)) return;
-            
-            const ids = new Set(selected.map(String));
-            window.auditLogs = window.auditLogs.filter(log => !ids.has(String(log.id)));
-            localStorage.setItem('naif_audit', JSON.stringify(window.auditLogs));
-            if (window.writeAuditCloud) window.writeAuditCloud(window.auditLogs[0]).catch(err => console.error('Audit save failed:', err));
-            
-            renderAuditTable();
-            alert('تم حذف الحركات المحددة بنجاح.');
         };
 
         window.renderSettingsUI = function() {
@@ -1619,7 +1594,6 @@
             window.supervisors.push(name);
             window.saveDataLocal();
             renderSettingsUI();
-            window.logAction('إضافة مشرف', `إضافة مشرف منطقة جديد (${name})`);
             alert('تمت الإضافة بنجاح!');
             document.getElementById('new_super_name').value = '';
         };
@@ -1636,7 +1610,6 @@
             window.saveDataLocal();
             renderSettingsUI();
             renderComplaintsList();
-            window.logAction('تعديل مشرف', `تعديل اسم المشرف من (${oldName}) إلى (${trimmed})`);
             alert('تم تعديل اسم المشرف بنجاح.');
         };
 
@@ -1647,7 +1620,6 @@
             window.supervisors.splice(idx, 1);
             window.saveDataLocal();
             renderSettingsUI();
-            window.logAction('حذف مشرف', `حذف مشرف المنطقة (${name})`);
             alert('تم حذف المشرف بنجاح.');
         };
 
@@ -1678,7 +1650,6 @@
             window.opsManagers.push(name);
             window.saveDataLocal();
             renderSettingsUI();
-            window.logAction('إضافة مدير تشغيل', `إضافة مدير تشغيل جديد (${name})`);
             alert('تمت الإضافة بنجاح!');
             document.getElementById('new_ops_name').value = '';
         };
@@ -1695,7 +1666,6 @@
             window.saveDataLocal();
             renderSettingsUI();
             renderComplaintsList();
-            window.logAction('تعديل مدير تشغيل', `تعديل اسم مدير التشغيل من (${oldName}) إلى (${trimmed})`);
             alert('تم التعديل بنجاح.');
         };
 
@@ -1710,7 +1680,6 @@
             window.opsManagers.splice(idx, 1);
             window.saveDataLocal();
             renderSettingsUI();
-            window.logAction('حذف مدير تشغيل', `حذف مدير التشغيل (${name})`);
             alert('تم الحذف بنجاح.');
         };
 
@@ -1746,7 +1715,6 @@
             window.saveDataLocal();
             renderComplaintTypesForm();
             renderSettingsUI();
-            window.logAction('إضافة نوع شكوى', `إضافة نوع شكوى (${tName}) تحت الفئة الرئيسية (${tCat})`);
             alert('تمت إضافة نوع الشكوى بنجاح!');
             this.reset();
         };
@@ -1764,7 +1732,6 @@
             renderComplaintTypesForm();
             renderSettingsUI();
             renderComplaintsList();
-            window.logAction('تعديل نوع شكوى', `تعديل نوع الشكوى من (${oldObj.name}) إلى (${trimmedName})`);
             alert('تم التعديل بنجاح.');
         };
 
@@ -1783,7 +1750,6 @@
             window.saveDataLocal();
             renderComplaintTypesForm();
             renderComplaintTypesManagement();
-            window.logAction('حذف نوع شكوى', `حذف نوع الشكوى (${targetType.name}) بنجاح`);
             alert('تم حذف نوع الشكوى بنجاح.');
         };
 
@@ -1827,21 +1793,18 @@
             window.saveDataLocal();
             renderSettingsTable();
             renderComplaintsList();
-            window.logAction('تعديل اسم مطعم', `تعديل اسم المطعم من (${oldName}) إلى (${trimmed})`);
             alert('تم تعديل اسم المطعم بنجاح.');
         };
 
         window.updateBranchManager = function(idx, val) {
             window.branches[idx].manager = val;
             window.saveDataLocal();
-            window.logAction('تعديل إعدادات', `تغيير مشرف الفرع (${window.branches[idx].name}) إلى (${val})`);
             alert('تم تحديث مشرف الفرع بنجاح.');
         };
 
         window.updateBranchOps = function(idx, val) {
             window.branches[idx].ops = val;
             window.saveDataLocal();
-            window.logAction('تعديل إعدادات', `تغيير مدير تشغيل الفرع (${window.branches[idx].name}) إلى (${val})`);
             alert('تم تحديث مدير التشغيل بنجاح.');
         };
 
@@ -1852,7 +1815,6 @@
             window.branches.splice(idx, 1);
             window.saveDataLocal();
             renderSettingsTable();
-            window.logAction('حذف فرع', `حذف المطعم (${bName}) من النظام`);
             alert('تم حذف المطعم بنجاح.');
         };
 
@@ -1870,7 +1832,6 @@
             window.branches.push({ name: name, manager: mgr, ops: ops });
             window.saveDataLocal();
             renderSettingsTable();
-            window.logAction('إضافة فرع', `إضافة مطعم جديد (${name}) بإشراف (${mgr})`);
             alert('تمت إضافة المطعم بنجاح!');
             this.reset();
         };
@@ -1879,7 +1840,6 @@
                 const data = {
                     branches: window.branches,
                     complaints: window.complaints,
-                    auditLogs: window.auditLogs,
                     supervisors: window.supervisors,
                     opsManagers: window.opsManagers,
                     complaintTypes: window.complaintTypes
@@ -1891,7 +1851,6 @@
                 a.download = `Naif_Backup_${new Date().toISOString().split('T')[0]}.json`;
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1500);
-                window.logAction('نسخ احتياطي', 'تصدير ملف النسخة الاحتياطية.');
         };
 
         window.importBackup = function(event) {
@@ -1908,7 +1867,6 @@
                             const backupOnlyComplaints = [];
                             for (const c of (parsed.complaints || [])) if (c && c.id != null && !currentById.has(String(c.id))) { currentById.set(String(c.id), c); backupOnlyComplaints.push(c); }
                             window.complaints = Array.from(currentById.values());
-                            if (parsed.auditLogs) window.auditLogs = [...(window.auditLogs || []), ...parsed.auditLogs.filter(x => !(window.auditLogs || []).some(y => String(y.id) === String(x.id)))];
                             if (parsed.supervisors) window.supervisors = parsed.supervisors;
                             if (parsed.opsManagers) window.opsManagers = parsed.opsManagers;
                             if (parsed.complaintTypes) window.complaintTypes = parsed.complaintTypes;
@@ -1917,7 +1875,6 @@
                             window.initAppUI();
                             renderComplaintsList();
                             updateStats();
-                            window.logAction('استعادة بيانات', 'استعادة البيانات بنجاح من النسخة الاحتياطية.');
                             alert('تم استعادة البيانات بنجاح!');
                         } else {
                             alert('ملف غير صالح!');
@@ -2586,7 +2543,6 @@
                     window.open(pdfBlobUrl, '_blank');
                     
                     pdf.save(fileName);
-                    if (window.logAction) window.logAction('تصدير PDF', logTitle || fileName);
                 }
             } catch (err) {
                 console.error('PDF export error:', err);
