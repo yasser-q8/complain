@@ -307,6 +307,7 @@
                             <option value="rep_ops_hy">7. تقرير مدير التشغيل: هاني عبدالله</option>
                             <option value="rep4">8. تقرير الأفرع الأكثر تضرراً من الشكاوى</option>
                             <option value="rep_supervisor_period">9. تقرير شكاوى مشرف خلال فترة</option>
+                            <option value="rep_source_period">10. تقرير توزيع الشكاوى حسب المصدر خلال فترة</option>
                         </select>
                     </div>
                     <div>
@@ -346,14 +347,28 @@
                     <span id="list_count" class="bg-red-100 text-red-800 text-xs font-extrabold px-3 py-1 rounded-full">0 شكوى</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-bold text-slate-600">فلتر الفترة:</span>
+                    <span class="text-xs font-bold text-slate-600">فلتر الفترة من:</span>
                     <input type="date" id="list_from" class="border border-slate-300 rounded p-1 text-xs">
                     <span class="text-xs">إلى</span>
                     <input type="date" id="list_to" class="border border-slate-300 rounded p-1 text-xs">
-                    <button onclick="renderComplaintsList()" class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded text-xs font-bold shadow"><i class="fa-solid fa-filter ml-1"></i> إظهار الشكاوى</button>
+                    <button onclick="applyComplaintListFilters()" class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded text-xs font-bold shadow"><i class="fa-solid fa-filter ml-1"></i> إظهار الشكاوى</button>
                     <button onclick="resetListFilter()" class="bg-slate-200 hover:bg-slate-300 px-2 py-1 rounded text-xs font-bold">الكل</button>
                     <button onclick="exportComplaintsPDF()" class="bg-blue-800 hover:bg-blue-900 text-white font-bold px-3 py-1.5 rounded text-xs shadow flex items-center"><i class="fa-solid fa-file-pdf ml-1"></i> تصدير PDF</button>
                     <button id="btn-export-complaints-xlsx" onclick="exportComplaintsXLSX()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1.5 rounded text-xs shadow flex items-center"><i class="fa-solid fa-file-excel ml-1"></i> تصدير Excel</button>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-bold text-slate-600">فلترة سريعة حسب المصدر:</span>
+                    <button type="button" data-complaint-source-filter="all" onclick="setComplaintSourceFilter('all')" class="source-filter-btn bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold">الكل</button>
+                    <button type="button" data-complaint-source-filter="نايف" onclick="setComplaintSourceFilter('نايف')" class="source-filter-btn bg-red-100 text-red-800 px-3 py-1.5 rounded-lg text-xs font-bold">شكاوى نايف</button>
+                    <button type="button" data-complaint-source-filter="طلبات" onclick="setComplaintSourceFilter('طلبات')" class="source-filter-btn bg-orange-100 text-orange-800 px-3 py-1.5 rounded-lg text-xs font-bold">شكاوى طلبات</button>
+                    <button type="button" data-complaint-source-filter="كيتا" onclick="setComplaintSourceFilter('كيتا')" class="source-filter-btn bg-indigo-100 text-indigo-800 px-3 py-1.5 rounded-lg text-xs font-bold">شكاوى كيتا</button>
+                </div>
+                <div class="bg-gradient-to-l from-red-50 to-white border border-red-200 border-r-4 border-r-red-600 rounded-xl px-5 py-2.5 min-w-[190px] shadow-sm">
+                    <div id="list_period_label" class="text-[11px] font-bold text-slate-500">إجمالي الشكاوى للفترة المحددة</div>
+                    <div class="flex items-baseline gap-2"><strong id="list_period_total" class="text-2xl font-black text-red-800">0</strong><span class="text-xs font-bold text-slate-500">شكوى</span></div>
                 </div>
             </div>
 
@@ -607,7 +622,7 @@
     <!-- Firebase: per-record storage, safe legacy migration, realtime sync -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getFirestore, doc, getDoc, setDoc, collection, onSnapshot, runTransaction, addDoc, deleteDoc, serverTimestamp, query, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, collection, onSnapshot, runTransaction, addDoc, deleteDoc, serverTimestamp, query, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
         const firebaseConfig = {
@@ -619,7 +634,17 @@
             appId: "1:85138455433:web:4b2ba34d2131d3a5307f58"
         };
         const app = initializeApp(firebaseConfig);
-        const db = getFirestore(app);
+        // Persistent IndexedDB cache: reopens faster on the same device and supports
+        // multiple tabs. Fall back to the standard in-memory cache if unavailable.
+        let db;
+        try {
+            db = initializeFirestore(app, {
+                localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+            });
+        } catch (cacheInitError) {
+            console.warn('Persistent Firestore cache unavailable; using standard cache:', cacheInitError);
+            db = getFirestore(app);
+        }
         const auth = getAuth(app);
         window.db = db;
         let stopComplaints = null, stopSettings = null, stopLogs = null;
@@ -746,14 +771,23 @@
                 stopComplaints = onSnapshot(collection(db, 'complaints'), snap => {
                     window.complaints = snap.docs.map(d => d.data()).sort((a,b) => Number(b.id || 0)-Number(a.id || 0));
                     safeLocal('naif_complaints', window.complaints);
-                    if (window.updateStats) window.updateStats(); if (window.renderComplaintsList) window.renderComplaintsList(); if (window.renderActiveReport) window.renderActiveReport();
+                    if (window.updateStats) window.updateStats();
+                    if (!document.getElementById('tab-list')?.classList.contains('hidden') && window.renderComplaintsList) window.renderComplaintsList();
+                    if (!document.getElementById('tab-reports')?.classList.contains('hidden') && window.renderActiveReport) window.renderActiveReport();
                     status(`متصل – ${window.complaints.length} شكوى مستلمة من السحابة`, true);
                 }, err => { console.error(err); status('خطأ في استقبال الشكاوى من Firebase'); });
-                stopLogs = onSnapshot(query(collection(db, 'audit_logs'), orderBy('createdAt','desc'), limit(3000)), snap => {
-                    window.auditLogs = snap.docs.map(d => d.data()); safeLocal('naif_audit', window.auditLogs);
-                    if (window.renderAuditTable) window.renderAuditTable();
-                }, err => console.warn('Audit listener:', err));
+                // Audit history is intentionally subscribed only when its tab is opened.
+                // The 3000-record ceiling and real-time updates are preserved.
+                window.ensureAuditListener = function() {
+                    if (stopLogs) return;
+                    stopLogs = onSnapshot(query(collection(db, 'audit_logs'), orderBy('createdAt','desc'), limit(3000)), snap => {
+                        window.auditLogs = snap.docs.map(d => d.data());
+                        safeLocal('naif_audit', window.auditLogs);
+                        if (window.renderAuditTable) window.renderAuditTable();
+                    }, err => console.warn('Audit listener:', err));
+                };
                 window.firebaseReady = true;
+                if (!document.getElementById('tab-audit')?.classList.contains('hidden') && window.ensureAuditListener) window.ensureAuditListener();
             } catch (err) {
                 console.error('Firebase startup failed:', err);
                 cloudReady = false;
@@ -918,7 +952,7 @@
             updateStats();
             document.getElementById('statsCardsContainer').classList.remove('hidden');
             renderComplaintsList();
-            renderAuditTable();
+            // Audit records are loaded lazily when an authorized user opens the audit tab.
             renderSettingsUI();
             renderActiveReport();
 
@@ -1191,8 +1225,9 @@
                 statsContainer.classList.add('hidden');
             }
 
+            if (tabName === 'list') renderComplaintsList();
             if (tabName === 'reports') renderActiveReport();
-            if (tabName === 'audit') renderAuditTable();
+            if (tabName === 'audit') { if (window.ensureAuditListener) window.ensureAuditListener(); renderAuditTable(); }
             if (tabName === 'settings') renderSettingsUI();
         };
 
@@ -1208,6 +1243,7 @@
                 document.getElementById('list_from').value = '';
                 document.getElementById('list_to').value = '';
             }
+            window.setComplaintSourceFilter('all');
             renderComplaintsList();
         };
 
@@ -1272,6 +1308,41 @@
             document.getElementById('stat_service').textContent = s;
         }
 
+        window.activeComplaintSourceFilter = 'all';
+
+        window.setComplaintSourceFilter = function(source) {
+            window.activeComplaintSourceFilter = source || 'all';
+            document.querySelectorAll('[data-complaint-source-filter]').forEach(btn => {
+                const active = btn.dataset.complaintSourceFilter === window.activeComplaintSourceFilter;
+                btn.classList.toggle('ring-2', active);
+                btn.classList.toggle('ring-offset-1', active);
+                btn.classList.toggle('ring-slate-500', active);
+                if (btn.dataset.complaintSourceFilter === 'all') {
+                    btn.classList.toggle('bg-slate-800', active);
+                    btn.classList.toggle('text-white', active);
+                    btn.classList.toggle('bg-slate-200', !active);
+                    btn.classList.toggle('text-slate-800', !active);
+                }
+            });
+            renderComplaintsList();
+        };
+
+        window.getFilteredComplaintsForList = function() {
+            const fromDate = document.getElementById('list_from').value;
+            const toDate = document.getElementById('list_to').value;
+            let filtered = [...window.complaints];
+            if (fromDate) filtered = filtered.filter(c => (c.date || '') >= fromDate);
+            if (toDate) filtered = filtered.filter(c => (c.date || '') <= toDate);
+            if (window.activeComplaintSourceFilter && window.activeComplaintSourceFilter !== 'all') {
+                filtered = filtered.filter(c => (c.source || 'نايف') === window.activeComplaintSourceFilter);
+            }
+            return filtered.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+        };
+
+        window.applyComplaintListFilters = function() {
+            window.renderComplaintsList();
+        };
+
         window.renderComplaintsList = function() {
             const tbody = document.getElementById('complaintsTableBody');
             if(!tbody) return;
@@ -1279,14 +1350,17 @@
 
             const fromDate = document.getElementById('list_from').value;
             const toDate = document.getElementById('list_to').value;
-
-            let filtered = [...window.complaints];
-            if (fromDate) filtered = filtered.filter(c => c.date >= fromDate);
-            if (toDate) filtered = filtered.filter(c => c.date <= toDate);
-
-            filtered.sort((a, b) => b.id - a.id);
+            const filtered = window.getFilteredComplaintsForList();
 
             document.getElementById('list_count').textContent = `${filtered.length} شكوى`;
+            const periodTotal = document.getElementById('list_period_total');
+            if (periodTotal) periodTotal.textContent = filtered.length;
+            const periodLabel = document.getElementById('list_period_label');
+            if (periodLabel) {
+                const sourceText = window.activeComplaintSourceFilter === 'all' ? 'كل المصادر' : `مصدر ${window.activeComplaintSourceFilter}`;
+                const dateText = fromDate || toDate ? `${fromDate || 'البداية'} إلى ${toDate || 'اليوم'}` : 'كل الفترات';
+                periodLabel.textContent = `إجمالي ${sourceText} (${dateText})`;
+            }
 
             filtered.forEach((c, idx) => {
                 const sourceBadge = c.source === 'طلبات' ? 'bg-orange-100 text-orange-800' : (c.source === 'كيتا' ? 'bg-indigo-100 text-indigo-800' : 'bg-red-100 text-red-800');
@@ -1330,6 +1404,7 @@
         window.resetListFilter = function() {
             document.getElementById('list_from').value = '';
             document.getElementById('list_to').value = '';
+            window.setComplaintSourceFilter('all');
             renderComplaintsList();
         };
 
@@ -1869,6 +1944,7 @@
             else if (repType === 'rep_ops_hy') renderReportOps(container, 'هاني عبدالله');
             else if (repType === 'rep4') renderReport4(container);
             else if (repType === 'rep_supervisor_period') renderSupervisorPeriodReport(container);
+            else if (repType === 'rep_source_period') renderSourcePeriodReport(container);
         };
 
         function getHeaderHTML(title, sub) {
@@ -2287,6 +2363,29 @@
             html += `</tbody></table></div>`; container.innerHTML=html;
         }
 
+        function renderSourcePeriodReport(container) {
+            const from = document.getElementById('filter_from').value || '0000-01-01';
+            const to = document.getElementById('filter_to').value || '9999-12-31';
+            const rows = window.complaints.filter(c => (c.date || '') >= from && (c.date || '') <= to);
+            const sources = ['نايف', 'طلبات', 'كيتا'];
+            const counts = Object.fromEntries(sources.map(source => [source, 0]));
+            rows.forEach(c => {
+                const source = c.source || 'نايف';
+                if (counts[source] !== undefined) counts[source]++;
+            });
+            const total = sources.reduce((sum, source) => sum + counts[source], 0);
+            let html = `<div class="pdf-page-portrait shadow-xl">${getHeaderHTML('تقرير توزيع الشكاوى حسب المصدر', `الفترة من <b>${from}</b> إلى <b>${to}</b> | إجمالي الشكاوى: <b>${total}</b>`)}
+                <table class="pdf-table"><thead><tr><th>م</th><th>مصدر الشكوى</th><th>عدد الشكاوى</th><th>النسبة من الإجمالي</th></tr></thead><tbody>`;
+            sources.forEach((source, index) => {
+                const count = counts[source];
+                const ratio = total ? (count / total * 100).toFixed(1) + '%' : '0%';
+                html += `<tr><td class="report-num">${index + 1}</td><td style="font-weight:bold">${source}</td><td class="report-num">${count}</td><td class="report-num">${ratio}</td></tr>`;
+            });
+            html += `<tr style="font-weight:900;background:#dbeafe"><td colspan="2">الإجمالي العام</td><td class="report-num">${total}</td><td class="report-num">${total ? '100%' : '0%'}</td></tr>`;
+            html += `</tbody></table></div>`;
+            container.innerHTML = html;
+        }
+
         function renderReport4(container) {
             const counts = {};
             window.complaints.forEach(c => { counts[c.branch] = (counts[c.branch] || 0) + 1; });
@@ -2536,9 +2635,7 @@
                 const ExcelJS = await ensureExcelJSLoaded();
                 const fromDate = document.getElementById('list_from').value;
                 const toDate = document.getElementById('list_to').value;
-                let filtered = [...window.complaints];
-                if (fromDate) filtered = filtered.filter(c => c.date >= fromDate);
-                if (toDate) filtered = filtered.filter(c => c.date <= toDate);
+                let filtered = window.getFilteredComplaintsForList();
                 filtered.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
 
                 const headers = ['م', 'التاريخ', 'مصدر الشكوى', 'الفرع', 'مشرف المنطقة', 'الهاتف', 'الصورة', 'تفاصيل الشكوى', 'التصنيف'];
@@ -2722,10 +2819,8 @@
         window.exportComplaintsPDF = async function() {
             const fromDate = document.getElementById('list_from').value;
             const toDate = document.getElementById('list_to').value;
-            let filtered = [...window.complaints];
-            if (fromDate) filtered = filtered.filter(c => c.date >= fromDate);
-            if (toDate) filtered = filtered.filter(c => c.date <= toDate);
-            filtered.sort((a, b) => b.id - a.id);
+            let filtered = window.getFilteredComplaintsForList();
+            filtered.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
 
             const container = document.createElement('div');
             container.className = 'pdf-page-landscape';
