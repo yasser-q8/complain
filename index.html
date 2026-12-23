@@ -2356,6 +2356,271 @@
             container.innerHTML = html;
         }
 
+        // PDF export helpers: split long tables into A4 pages and render each page
+        // separately at a moderate resolution to avoid large canvases and browser memory spikes.
+        let pdfExportInProgress = false;
+
+        function showPdfExportProgress(message) {
+            let box = document.getElementById('pdfExportProgress');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'pdfExportProgress';
+                box.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.42);padding:18px;direction:rtl;';
+                box.innerHTML = '<div style="width:min(390px,95vw);background:#fff;border-radius:14px;padding:20px 22px;box-shadow:0 15px 45px rgba(0,0,0,.24);font-family:Cairo,Arial,sans-serif;text-align:center"><div style="font-weight:800;color:#991b1b;font-size:16px;margin-bottom:8px">جاري تجهيز ملف PDF</div><div id="pdfExportProgressText" style="font-size:13px;color:#334155">يرجى عدم إغلاق الصفحة</div><div style="height:8px;background:#e2e8f0;border-radius:10px;overflow:hidden;margin-top:14px"><div id="pdfExportProgressBar" style="height:100%;width:3%;background:#b91c1c;transition:width .15s"></div></div></div>';
+                document.body.appendChild(box);
+            }
+            const text = document.getElementById('pdfExportProgressText');
+            if (text) text.textContent = message;
+            return box;
+        }
+
+        function updatePdfExportProgress(message, percent) {
+            const text = document.getElementById('pdfExportProgressText');
+            const bar = document.getElementById('pdfExportProgressBar');
+            if (text) text.textContent = message;
+            if (bar) bar.style.width = Math.max(3, Math.min(100, percent)) + '%';
+        }
+
+        function waitForPdfImages(root, timeoutMs = 3500) {
+            const images = Array.from(root.querySelectorAll('img'));
+            if (!images.length) return Promise.resolve();
+            const waits = images.map(img => {
+                if (img.complete) return Promise.resolve();
+                return new Promise(resolve => {
+                    const done = () => resolve();
+                    img.addEventListener('load', done, { once: true });
+                    img.addEventListener('error', done, { once: true });
+                    setTimeout(done, timeoutMs);
+                });
+            });
+            return Promise.race([Promise.all(waits), new Promise(resolve => setTimeout(resolve, timeoutMs))]);
+        }
+
+        async function buildPdfPageBlocks(sourceElements) {
+            const staging = document.createElement('div');
+            staging.style.cssText = 'position:fixed;left:-20000px;top:0;z-index:-1;background:#fff;width:1123px;direction:rtl;pointer-events:none;';
+            document.body.appendChild(staging);
+            const output = [];
+            try {
+                for (const source of sourceElements) {
+                    if (!source) continue;
+                    const isLandscape = source.classList.contains('pdf-page-landscape');
+                    const sourceWidth = Math.round(source.getBoundingClientRect().width || (isLandscape ? 1123 : 794));
+                    const maxHeight = Math.floor(sourceWidth * (isLandscape ? 794 / 1123 : 1123 / 794) - 54);
+                    const tables = Array.from(source.querySelectorAll('table'));
+
+                    if (!tables.length || source.getAttribute('data-keep-together') === 'true') {
+                        const clone = source.cloneNode(true);
+                        clone.style.margin = '0';
+                        clone.style.width = sourceWidth + 'px';
+                        staging.appendChild(clone);
+                        await waitForPdfImages(clone);
+                        output.push({ element: clone.cloneNode(true), isLandscape });
+                        staging.removeChild(clone);
+                        continue;
+                    }
+
+                    const sourceChildren = Array.from(source.children);
+                    const firstHeader = sourceChildren.find(el => !el.matches('table'));
+                    for (let tableIndex = 0; tableIndex < tables.length; tableIndex++) {
+                        const table = tables[tableIndex];
+                        const tableIndexInParent = sourceChildren.indexOf(table);
+                        const prefixNodes = tableIndex === 0
+                            ? sourceChildren.slice(0, Math.max(0, tableIndexInParent))
+                            : [
+                                ...(firstHeader ? [firstHeader] : []),
+                                ...(() => {
+                                    const heading = sourceChildren.slice(0, Math.max(0, tableIndexInParent)).reverse().find(el => /^H[1-6]$/.test(el.tagName));
+                                    return heading && heading !== firstHeader ? [heading] : [];
+                                })()
+                            ];
+                        const rows = Array.from(table.querySelectorAll('tbody tr'));
+                        const thead = table.querySelector('thead');
+                        let rowIndex = 0;
+                        let emptyTableDone = false;
+
+                        do {
+                            const page = source.cloneNode(false);
+                            page.style.width = sourceWidth + 'px';
+                            page.style.margin = '0';
+                            page.style.height = 'auto';
+                            page.style.minHeight = '0';
+                            page.style.boxSizing = 'border-box';
+                            prefixNodes.forEach(node => page.appendChild(node.cloneNode(true)));
+
+                            const tableClone = table.cloneNode(false);
+                            tableClone.style.width = '100%';
+                            tableClone.style.tableLayout = getComputedStyle(table).tableLayout || 'auto';
+                            if (thead) tableClone.appendChild(thead.cloneNode(true));
+                            const tbodyClone = document.createElement('tbody');
+                            tableClone.appendChild(tbodyClone);
+                            page.appendChild(tableClone);
+                            staging.appendChild(page);
+
+                            let addedRows = 0;
+                            while (rowIndex < rows.length) {
+                                const rowClone = rows[rowIndex].cloneNode(true);
+                                rowClone.style.breakInside = 'avoid';
+                                rowClone.style.pageBreakInside = 'avoid';
+                                tbodyClone.appendChild(rowClone);
+                                const currentHeight = page.getBoundingClientRect().height;
+                                if (currentHeight > maxHeight && addedRows > 0) {
+                                    tbodyClone.removeChild(rowClone);
+                                    break;
+                                }
+                                rowIndex++;
+                                addedRows++;
+                                // Keep a single unusually tall row rather than getting stuck in a loop.
+                                if (currentHeight > maxHeight && addedRows === 1) break;
+                            }
+
+                            if (rows.length === 0) emptyTableDone = true;
+                            await waitForPdfImages(page);
+                            output.push({ element: page.cloneNode(true), isLandscape });
+                            staging.removeChild(page);
+                            if (emptyTableDone) break;
+                        } while (rowIndex < rows.length);
+                    }
+                }
+            } finally {
+                staging.remove();
+            }
+            return output;
+        }
+
+        async function savePdfFromReportElements(sourceElements, fileName, logTitle) {
+            if (pdfExportInProgress) return;
+            if (!sourceElements || !sourceElements.length) {
+                alert('لا يوجد تقرير جاهز للتصدير. اختر التقرير أولاً.');
+                return;
+            }
+            if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) {
+                alert('تعذر تحميل مكتبة PDF. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
+                return;
+            }
+
+            pdfExportInProgress = true;
+            const buttons = Array.from(document.querySelectorAll('button[onclick*="exportReportPDF"],button[onclick*="exportComplaintsPDF"]'));
+            const originalButtons = buttons.map(button => ({ button, html: button.innerHTML, disabled: button.disabled }));
+            buttons.forEach(button => { button.disabled = true; button.style.opacity = '.65'; });
+            // Open synchronously from the button click so popup blockers do not block the final PDF tab.
+            let pdfTab = null;
+            try { pdfTab = window.open('', '_blank'); } catch (_) { pdfTab = null; }
+            showPdfExportProgress('جاري ترتيب صفحات التقرير...');
+            let staging = null;
+            let objectUrl = null;
+
+            try {
+                if (document.fonts && document.fonts.ready) {
+                    await Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 3500))]);
+                }
+                const pages = await buildPdfPageBlocks(sourceElements);
+                if (!pages.length) throw new Error('لا توجد صفحات قابلة للتصدير.');
+
+                const { jsPDF } = window.jspdf;
+                let pdf = null;
+                staging = document.createElement('div');
+                staging.style.cssText = 'position:fixed;left:-20000px;top:0;z-index:-1;background:#fff;direction:rtl;pointer-events:none;';
+                document.body.appendChild(staging);
+
+                for (let i = 0; i < pages.length; i++) {
+                    const { element, isLandscape } = pages[i];
+                    staging.appendChild(element);
+                    await waitForPdfImages(element, 2500);
+                    updatePdfExportProgress(`جاري تجهيز الصفحة ${i + 1} من ${pages.length}...`, ((i + 0.15) / pages.length) * 100);
+
+                    const captureWidth = Math.max(element.scrollWidth || 0, isLandscape ? 1123 : 794);
+                    const canvas = await window.html2canvas(element, {
+                        scale: 1.45,
+                        useCORS: true,
+                        allowTaint: false,
+                        imageTimeout: 3500,
+                        logging: false,
+                        backgroundColor: '#ffffff',
+                        windowWidth: captureWidth,
+                        width: captureWidth,
+                        onclone: clonedDocument => {
+                            const clonedPage = clonedDocument.body.lastElementChild;
+                            if (clonedPage) {
+                                clonedPage.style.boxShadow = 'none';
+                                clonedPage.style.margin = '0';
+                            }
+                        }
+                    });
+
+                    if (!pdf) {
+                        pdf = new jsPDF({ orientation: isLandscape ? 'landscape' : 'portrait', unit: 'pt', format: 'a4', compress: true, putOnlyUsedFonts: true });
+                        pdf.setProperties({ title: fileName.replace(/\.pdf$/i, ''), subject: 'تقارير شكاوى شركة نايف للأغذية', creator: 'نظام شكاوى شركة نايف للأغذية' });
+                    } else {
+                        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
+                    }
+
+                    const pageWidth = pdf.internal.pageSize.getWidth();
+                    const pageHeight = pdf.internal.pageSize.getHeight();
+                    const margin = 16;
+                    const availableWidth = pageWidth - margin * 2;
+                    const availableHeight = pageHeight - margin * 2;
+                    const ratio = Math.min(availableWidth / canvas.width, availableHeight / canvas.height);
+                    const imageWidth = canvas.width * ratio;
+                    const imageHeight = canvas.height * ratio;
+                    const x = (pageWidth - imageWidth) / 2;
+                    const y = margin;
+
+                    // JPEG is far smaller than PNG for report pages and substantially reduces memory use.
+                    const imageData = canvas.toDataURL('image/jpeg', 0.88);
+                    pdf.addImage(imageData, 'JPEG', x, y, imageWidth, imageHeight, undefined, 'FAST');
+                    pdf.setFontSize(7.5);
+                    pdf.setTextColor(120, 120, 120);
+                    pdf.text(`صفحة ${i + 1} من ${pages.length}`, pageWidth / 2, pageHeight - 7, { align: 'center' });
+
+                    canvas.width = 1;
+                    canvas.height = 1;
+                    staging.removeChild(element);
+                    updatePdfExportProgress(`اكتملت الصفحة ${i + 1} من ${pages.length}`, ((i + 1) / pages.length) * 100);
+                    // Yield to the browser between pages so the tab stays responsive.
+                    await new Promise(resolve => setTimeout(resolve, 20));
+                }
+
+                if (!pdf) throw new Error('لم يتم إنشاء صفحات PDF.');
+                updatePdfExportProgress('جاري حفظ ملف PDF...', 98);
+                const pdfBlob = pdf.output('blob');
+                objectUrl = URL.createObjectURL(pdfBlob);
+
+                if (pdfTab && !pdfTab.closed) {
+                    pdfTab.location.href = objectUrl;
+                }
+                const downloadLink = document.createElement('a');
+                downloadLink.href = objectUrl;
+                downloadLink.download = fileName;
+                downloadLink.style.display = 'none';
+                document.body.appendChild(downloadLink);
+                downloadLink.click();
+                downloadLink.remove();
+
+                updatePdfExportProgress('اكتمل تصدير ملف PDF بنجاح.', 100);
+                setTimeout(() => {
+                    const progress = document.getElementById('pdfExportProgress');
+                    if (progress) progress.remove();
+                }, 900);
+                // Keep the object URL alive long enough for the built-in PDF viewer to load it.
+                setTimeout(() => { if (objectUrl) URL.revokeObjectURL(objectUrl); }, 120000);
+            } catch (err) {
+                console.error('PDF export error:', err);
+                if (pdfTab && !pdfTab.closed) { try { pdfTab.close(); } catch (_) {} }
+                const progress = document.getElementById('pdfExportProgress');
+                if (progress) progress.remove();
+                alert('تعذر تصدير ملف PDF. ' + (err && err.message ? err.message : 'تحقق من اتصال الإنترنت والذاكرة المتاحة ثم حاول مرة أخرى.'));
+            } finally {
+                if (staging) staging.remove();
+                originalButtons.forEach(({ button, html, disabled }) => {
+                    button.innerHTML = html;
+                    button.disabled = disabled;
+                    button.style.opacity = '';
+                });
+                pdfExportInProgress = false;
+            }
+        }
+
         window.exportReportPDF = async function() {
             const container = document.getElementById('reportContainer');
             const pages = Array.from(container.querySelectorAll('.pdf-page-landscape, .pdf-page-portrait'));
