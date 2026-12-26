@@ -106,6 +106,7 @@
         .pdf-table th { background-color: #1e3a8a; color: white; font-weight: bold; }
         
         .report-num { font-size: 9.7px !important; font-weight: bold; }
+        .branch-type-matrix .report-num { font-size: 11.2px !important; }
 
         .matrix-table th, .matrix-table td {
             padding: 3.5px 2px !important;
@@ -2061,6 +2062,10 @@
             const qualityTypes = allTypes.filter(t => /جودة|جوده/.test(String(t.category || '')));
             const serviceTypes = allTypes.filter(t => /خدمة|خدمه|توصيل/.test(String(t.category || '')));
 
+            // Keep a visible placeholder column if a category has no configured types.
+            const qualityColumns = qualityTypes.length ? qualityTypes : [{ name: 'لا توجد أنواع جودة', _placeholder: true }];
+            const serviceColumns = serviceTypes.length ? serviceTypes : [{ name: 'لا توجد أنواع خدمة', _placeholder: true }];
+
             // Include every configured restaurant, including those with zero complaints.
             const branchStats = new Map();
             (window.branches || []).forEach(branch => {
@@ -2102,65 +2107,63 @@
                 row.service.forEach((count, name) => serviceTotals.set(name, (serviceTotals.get(name) || 0) + count));
             });
 
-            const formatBreakdown = (counts, definitions) => {
-                const ordered = definitions
-                    .map(def => [String(def.name || '').trim(), counts.get(String(def.name || '').trim()) || 0])
-                    .filter(([name, count]) => name && count > 0);
-                if (!ordered.length) return '<span style="color:#94a3b8;">-</span>';
-                return `<div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-start;white-space:normal;">${ordered.map(([name, count]) =>
-                    `<span style="display:inline-block;background:#f8fafc;border:1px solid #cbd5e1;border-radius:5px;padding:2px 5px;white-space:nowrap;">${escapeReportHtml(name)}: <b>${count}</b></span>`
-                ).join('')}</div>`;
+            const typeCount = qualityColumns.length + serviceColumns.length;
+            const typeWidth = 74 / typeCount;
+            const compactFont = typeCount >= 13 ? 7 : (typeCount >= 10 ? 7.5 : 8.5);
+            const headCellStyle = `border:1px solid #475569;padding:5px 2px;text-align:center;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;font-size:${compactFont}px;`;
+            const dataCellStyle = `border:1px solid #64748b;padding:5px 2px;text-align:center;vertical-align:middle;font-size:${compactFont + 0.3}px;font-weight:700;`;
+            const typeHeader = (type, width) => `<th style="${headCellStyle}width:${width}%;background:#334155;">${escapeReportHtml(type.name || '')}</th>`;
+            const typeCell = (counts, type) => {
+                if (type._placeholder) return `<td style="${dataCellStyle}color:#94a3b8;"></td>`;
+                const count = counts.get(String(type.name || '').trim()) || 0;
+                return `<td class="report-num" style="${dataCellStyle}color:${count ? '#0f172a' : '#94a3b8'};">${count || ''}</td>`;
             };
 
             let html = `
-                <div class="pdf-page-landscape shadow-xl">
+                <div class="pdf-page-landscape shadow-xl" style="overflow:visible;">
                     ${getHeaderHTML('تقرير الشكاوى حسب المطعم وأنواع الجودة والخدمة', `الفترة من <b>${from}</b> إلى <b>${to}</b> | إجمالي الشكاوى: <b>${grandTotal}</b> | ترتيب المطاعم من الأعلى إلى الأقل حسب إجمالي الشكاوى`)}
-                    <table class="pdf-table" style="table-layout:fixed;">
-                        <thead><tr>
-                            <th style="width:19%;">اسم المطعم</th>
-                            <th style="width:11%;">إجمالي الشكاوى</th>
-                            <th style="width:35%;background:#92400e;white-space:normal;">شكاوى الجودة (محروق، غير مستوي، زفارة، وغيرها)</th>
-                            <th style="width:35%;background:#047857;white-space:normal;">شكاوى الخدمة (تأخير، سلوك، وغيرها)</th>
-                        </tr></thead>
+                    <table class="pdf-table branch-type-matrix" style="width:100%;table-layout:fixed;border-collapse:collapse;margin-top:8px;">
+                        <colgroup>
+                            <col style="width:18%;">
+                            <col style="width:8%;">
+                            ${Array.from({length:typeCount}, () => `<col style="width:${typeWidth}%;">`).join('')}
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th rowspan="2" style="${headCellStyle}background:#1e3a8a;font-size:8.5px;">اسم المطعم</th>
+                                <th rowspan="2" style="${headCellStyle}background:#1e3a8a;font-size:8.5px;">عدد الشكاوى</th>
+                                <th colspan="${qualityColumns.length}" style="${headCellStyle}background:#92400e;font-size:9px;">جودة</th>
+                                <th colspan="${serviceColumns.length}" style="${headCellStyle}background:#047857;font-size:9px;">خدمة</th>
+                            </tr>
+                            <tr>
+                                ${qualityColumns.map(type => typeHeader(type, typeWidth)).join('')}
+                                ${serviceColumns.map(type => typeHeader(type, typeWidth)).join('')}
+                            </tr>
+                        </thead>
                         <tbody>`;
 
             rows.forEach((row, index) => {
-                const qCount = Array.from(row.quality.values()).reduce((sum, n) => sum + n, 0);
-                const sCount = Array.from(row.service.values()).reduce((sum, n) => sum + n, 0);
-                const rowBg = index % 2 ? 'background:#f8fafc;' : 'background:#ffffff;';
-                html += `<tr style="${rowBg}">
-                    <td style="text-align:right;font-weight:800;white-space:normal;">${escapeReportHtml(row.name)}</td>
-                    <td class="report-num" style="font-size:11px!important;font-weight:900;color:${row.total ? '#b91c1c' : '#94a3b8'};">${row.total || '-'}</td>
-                    <td style="text-align:right;white-space:normal;line-height:1.8;">
-                        ${qCount ? `<div style="font-weight:800;color:#92400e;margin-bottom:3px;">إجمالي الجودة: ${qCount}</div>` : ''}
-                        ${formatBreakdown(row.quality, qualityTypes)}
-                    </td>
-                    <td style="text-align:right;white-space:normal;line-height:1.8;">
-                        ${sCount ? `<div style="font-weight:800;color:#047857;margin-bottom:3px;">إجمالي الخدمة: ${sCount}</div>` : ''}
-                        ${formatBreakdown(row.service, serviceTypes)}
-                    </td>
+                const rowBg = index % 2 ? '#f8fafc' : '#ffffff';
+                html += `<tr style="background:${rowBg};">
+                    <td style="${dataCellStyle}text-align:right;padding-right:6px;white-space:normal;overflow-wrap:anywhere;font-weight:800;">${escapeReportHtml(row.name)}</td>
+                    <td class="report-num" style="${dataCellStyle}font-weight:900;color:${row.total ? '#b91c1c' : '#94a3b8'};">${row.total || ''}</td>
+                    ${qualityColumns.map(type => typeCell(row.quality, type)).join('')}
+                    ${serviceColumns.map(type => typeCell(row.service, type)).join('')}
                 </tr>`;
             });
 
             if (!rows.length) {
-                html += '<tr><td colspan="4" style="padding:14px;text-align:center;color:#64748b;">لا توجد مطاعم أو شكاوى مسجلة</td></tr>';
+                html += `<tr><td colspan="${2 + typeCount}" style="${dataCellStyle}padding:14px;color:#64748b;">لا توجد مطاعم أو شكاوى مسجلة</td></tr>`;
             }
 
-            const qualityGrand = Array.from(qualityTotals.values()).reduce((sum, n) => sum + n, 0);
-            const serviceGrand = Array.from(serviceTotals.values()).reduce((sum, n) => sum + n, 0);
             html += `<tr style="background:#dbeafe;font-weight:900;">
-                <td style="text-align:right;">الإجمالي العام</td>
-                <td class="report-num">${grandTotal}</td>
-                <td style="text-align:right;white-space:normal;">
-                    <div style="font-weight:900;color:#92400e;margin-bottom:3px;">إجمالي الجودة: ${qualityGrand}</div>
-                    ${formatBreakdown(qualityTotals, qualityTypes)}
-                </td>
-                <td style="text-align:right;white-space:normal;">
-                    <div style="font-weight:900;color:#047857;margin-bottom:3px;">إجمالي الخدمة: ${serviceGrand}</div>
-                    ${formatBreakdown(serviceTotals, serviceTypes)}
-                </td>
-            </tr></tbody></table>
-            <div style="font-size:8px;color:#64748b;margin-top:6px;">يشمل التقرير جميع المطاعم المسجلة، وتظهر المطاعم التي لا توجد عليها شكاوى في نهاية الجدول. تم ترتيب المطاعم تنازلياً حسب إجمالي الشكاوى.</div>
+                <td style="${dataCellStyle}text-align:right;font-weight:900;">الإجمالي العام</td>
+                <td class="report-num" style="${dataCellStyle}font-weight:900;color:#b91c1c;">${grandTotal || ''}</td>
+                ${qualityColumns.map(type => type._placeholder ? `<td style="${dataCellStyle}"></td>` : `<td class="report-num" style="${dataCellStyle}font-weight:900;">${qualityTotals.get(String(type.name || '').trim()) || ''}</td>`).join('')}
+                ${serviceColumns.map(type => type._placeholder ? `<td style="${dataCellStyle}"></td>` : `<td class="report-num" style="${dataCellStyle}font-weight:900;">${serviceTotals.get(String(type.name || '').trim()) || ''}</td>`).join('')}
+            </tr>
+            </tbody></table>
+            <div style="font-size:8px;color:#64748b;margin-top:6px;">كل نوع شكوى يظهر في عمود مستقل، والأرقام تمثل عدد مرات تسجيل النوع لكل مطعم خلال الفترة المحددة. قد يتجاوز مجموع أنواع الشكاوى عدد الشكاوى إذا تضمنت الشكوى الواحدة أكثر من تصنيف. تم ترتيب المطاعم تنازلياً حسب إجمالي الشكاوى.</div>
                 </div>`;
             container.innerHTML = html;
         }
@@ -2707,9 +2710,27 @@
                     // JPEG is far smaller than PNG for report pages and substantially reduces memory use.
                     const imageData = canvas.toDataURL('image/jpeg', 0.88);
                     pdf.addImage(imageData, 'JPEG', x, y, imageWidth, imageHeight, undefined, 'FAST');
-                    pdf.setFontSize(7.5);
-                    pdf.setTextColor(120, 120, 120);
-                    pdf.text(`صفحة ${i + 1} من ${pages.length}`, pageWidth / 2, pageHeight - 7, { align: 'center' });
+                    // Render Arabic page numbering in the browser before capture.
+                    // jsPDF's built-in fonts do not shape Arabic correctly and produced garbled text.
+                    const pageFooter = document.createElement('div');
+                    pageFooter.className = 'pdf-arabic-page-number';
+                    pageFooter.textContent = `صفحة ${i + 1} من ${pages.length}`;
+                    pageFooter.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:7px;padding:3px 0 1px;text-align:center;direction:rtl;unicode-bidi:plaintext;font-family:Cairo,Arial,sans-serif;font-size:10px;font-weight:700;color:#64748b;line-height:1.35;';
+                    element.appendChild(pageFooter);
+                    // The page was captured above; add the footer as a small HTML-rendered strip
+                    // on a second lightweight capture so Arabic text stays correctly shaped.
+                    const footerCanvas = await window.html2canvas(pageFooter, {
+                        scale: 1.45,
+                        backgroundColor: '#ffffff',
+                        logging: false,
+                        useCORS: true
+                    });
+                    const footerData = footerCanvas.toDataURL('image/jpeg', 0.92);
+                    const footerHeightPt = Math.max(10, (footerCanvas.height / Math.max(1, footerCanvas.width)) * availableWidth);
+                    pdf.addImage(footerData, 'JPEG', margin, pageHeight - footerHeightPt - 3, availableWidth, footerHeightPt, undefined, 'FAST');
+                    footerCanvas.width = 1;
+                    footerCanvas.height = 1;
+                    if (pageFooter.parentNode) pageFooter.parentNode.removeChild(pageFooter);
 
                     canvas.width = 1;
                     canvas.height = 1;
