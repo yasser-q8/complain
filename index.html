@@ -324,16 +324,17 @@
                     <div>
                         <label class="text-xs font-bold text-slate-500 block mb-1">اختر التقرير المطلوب</label>
                         <select id="reportSelect" onchange="renderActiveReport()" class="border border-slate-300 rounded-lg p-2 text-sm font-semibold bg-slate-50 text-slate-800">
-                            <option value="rep_daily_full" selected>1. تقرير تفاصيل الشكاوى اليومية الكامل ملحوقاً بالملخص</option>
-                            <option value="rep1">2. تقرير الشكاوى اليومية وتراكمي المشرفين</option>
-                            <option value="rep2">3. تقرير إجمالي أنواع الشكاوى (تمييز وتدرج ألوان)</option>
-                            <option value="rep3">4. التقرير اليومي الشامل لمشرفي الشهر</option>
-                            <option value="rep_matrix_branches">5. تقرير مصفوفة المطاعم وأيام الشهر</option>
-                            <option value="rep_ops_tb">6. تقرير مدير التشغيل: طارق بيومي</option>
-                            <option value="rep_ops_hy">7. تقرير مدير التشغيل: هاني عبدالله</option>
-                            <option value="rep4">8. تقرير الأفرع الأكثر تضرراً من الشكاوى</option>
-                            <option value="rep_supervisor_period">9. تقرير شكاوى مشرف خلال فترة</option>
-                            <option value="rep_source_period">10. تقرير توزيع الشكاوى حسب المصدر خلال فترة</option>
+                            <option value="rep_daily_full" selected>1. تقرير الشكاوى اليومية وتراكمي المشرفين والنسب مع تفاصيل الشكاوى</option>
+                            <option value="rep_branch_type_summary">2. تقرير الشكاوى حسب المطعم وأنواع الجودة والخدمة</option>
+                            <option value="rep1">3. تقرير الشكاوى اليومية وتراكمي المشرفين</option>
+                            <option value="rep2">4. تقرير إجمالي أنواع الشكاوى (تمييز وتدرج ألوان)</option>
+                            <option value="rep3">5. التقرير اليومي الشامل لمشرفي الشهر</option>
+                            <option value="rep_matrix_branches">6. تقرير مصفوفة المطاعم وأيام الشهر</option>
+                            <option value="rep_ops_tb">7. تقرير مدير التشغيل: طارق بيومي</option>
+                            <option value="rep_ops_hy">8. تقرير مدير التشغيل: هاني عبدالله</option>
+                            <option value="rep4">9. تقرير الأفرع الأكثر تضرراً من الشكاوى</option>
+                            <option value="rep_supervisor_period">10. تقرير شكاوى مشرف خلال فترة</option>
+                            <option value="rep_source_period">11. تقرير توزيع الشكاوى حسب المصدر خلال فترة</option>
                         </select>
                     </div>
                     <div id="reportCustomDateFields" class="flex flex-wrap items-end gap-3" style="display:none">
@@ -779,7 +780,7 @@
                     if (window.updateStats) window.updateStats();
                     if (!document.getElementById('tab-list')?.classList.contains('hidden') && window.renderComplaintsList) window.renderComplaintsList();
                     if (!document.getElementById('tab-reports')?.classList.contains('hidden') && window.renderActiveReport) window.renderActiveReport();
-                    status(`متصل – ${window.complaints.length} شكوى مستلمة من السحابة`, true);
+                    status(`متصل – ${window.complaints.length} شكوى`, true);
                 }, err => { console.error(err); status('خطأ في استقبال الشكاوى من Firebase'); });
                 window.firebaseReady = true;
             } catch (err) {
@@ -1957,6 +1958,7 @@
             
             if (repType === 'rep1') renderReport1(container);
             else if (repType === 'rep_daily_full') renderReportDailyFull(container);
+            else if (repType === 'rep_branch_type_summary') renderBranchTypeSummaryReport(container);
             else if (repType === 'rep2') renderReport2(container);
             else if (repType === 'rep3') renderReport3(container);
             else if (repType === 'rep_matrix_branches') renderReportMatrixBranchesPages(container);
@@ -2030,6 +2032,139 @@
             return { rows, totals };
         }
 
+        function escapeReportHtml(value) {
+            return String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[ch]);
+        }
+
+        function getComplaintSelectedTypeDefinitions(complaint) {
+            const definitions = window.complaintTypes || [];
+            const selected = new Map();
+            const ids = Array.isArray(complaint.typeIds) ? complaint.typeIds : [];
+            ids.forEach(id => {
+                const definition = definitions.find(t => String(t.id) === String(id));
+                if (definition) selected.set(String(definition.id || definition.name), definition);
+            });
+            const names = Array.isArray(complaint.types) ? complaint.types : [];
+            names.forEach(name => {
+                const definition = definitions.find(t => String(t.name) === String(name));
+                if (definition) selected.set(String(definition.id || definition.name), definition);
+            });
+            return Array.from(selected.values());
+        }
+
+        function renderBranchTypeSummaryReport(container) {
+            const { from, to } = getCurrentReportDateRange();
+            const periodComplaints = getComplaintsInReportRange();
+            const allTypes = window.complaintTypes || [];
+            const qualityTypes = allTypes.filter(t => /جودة|جوده/.test(String(t.category || '')));
+            const serviceTypes = allTypes.filter(t => /خدمة|خدمه|توصيل/.test(String(t.category || '')));
+
+            // Include every configured restaurant, including those with zero complaints.
+            const branchStats = new Map();
+            (window.branches || []).forEach(branch => {
+                const name = String(branch.name || '').trim();
+                if (name && !branchStats.has(name)) {
+                    branchStats.set(name, { total: 0, quality: new Map(), service: new Map() });
+                }
+            });
+
+            periodComplaints.forEach(complaint => {
+                const branchName = String(complaint.branch || 'فرع غير محدد').trim();
+                if (!branchStats.has(branchName)) {
+                    branchStats.set(branchName, { total: 0, quality: new Map(), service: new Map() });
+                }
+                const stats = branchStats.get(branchName);
+                stats.total += 1;
+
+                getComplaintSelectedTypeDefinitions(complaint).forEach(typeDef => {
+                    const category = String(typeDef.category || '');
+                    const typeName = String(typeDef.name || '').trim();
+                    if (!typeName) return;
+                    if (/جودة|جوده/.test(category)) {
+                        stats.quality.set(typeName, (stats.quality.get(typeName) || 0) + 1);
+                    } else if (/خدمة|خدمه|توصيل/.test(category)) {
+                        stats.service.set(typeName, (stats.service.get(typeName) || 0) + 1);
+                    }
+                });
+            });
+
+            const rows = Array.from(branchStats.entries()).map(([name, stats]) => ({ name, ...stats }))
+                .sort((a, b) => (b.total - a.total) || a.name.localeCompare(b.name, 'ar'));
+
+            const qualityTotals = new Map();
+            const serviceTotals = new Map();
+            let grandTotal = 0;
+            rows.forEach(row => {
+                grandTotal += row.total;
+                row.quality.forEach((count, name) => qualityTotals.set(name, (qualityTotals.get(name) || 0) + count));
+                row.service.forEach((count, name) => serviceTotals.set(name, (serviceTotals.get(name) || 0) + count));
+            });
+
+            const formatBreakdown = (counts, definitions) => {
+                const ordered = definitions
+                    .map(def => [String(def.name || '').trim(), counts.get(String(def.name || '').trim()) || 0])
+                    .filter(([name, count]) => name && count > 0);
+                if (!ordered.length) return '<span style="color:#94a3b8;">-</span>';
+                return `<div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-start;white-space:normal;">${ordered.map(([name, count]) =>
+                    `<span style="display:inline-block;background:#f8fafc;border:1px solid #cbd5e1;border-radius:5px;padding:2px 5px;white-space:nowrap;">${escapeReportHtml(name)}: <b>${count}</b></span>`
+                ).join('')}</div>`;
+            };
+
+            let html = `
+                <div class="pdf-page-landscape shadow-xl">
+                    ${getHeaderHTML('تقرير الشكاوى حسب المطعم وأنواع الجودة والخدمة', `الفترة من <b>${from}</b> إلى <b>${to}</b> | إجمالي الشكاوى: <b>${grandTotal}</b> | ترتيب المطاعم من الأعلى إلى الأقل حسب إجمالي الشكاوى`)}
+                    <table class="pdf-table" style="table-layout:fixed;">
+                        <thead><tr>
+                            <th style="width:19%;">اسم المطعم</th>
+                            <th style="width:11%;">إجمالي الشكاوى</th>
+                            <th style="width:35%;background:#92400e;white-space:normal;">شكاوى الجودة (محروق، غير مستوي، زفارة، وغيرها)</th>
+                            <th style="width:35%;background:#047857;white-space:normal;">شكاوى الخدمة (تأخير، سلوك، وغيرها)</th>
+                        </tr></thead>
+                        <tbody>`;
+
+            rows.forEach((row, index) => {
+                const qCount = Array.from(row.quality.values()).reduce((sum, n) => sum + n, 0);
+                const sCount = Array.from(row.service.values()).reduce((sum, n) => sum + n, 0);
+                const rowBg = index % 2 ? 'background:#f8fafc;' : 'background:#ffffff;';
+                html += `<tr style="${rowBg}">
+                    <td style="text-align:right;font-weight:800;white-space:normal;">${escapeReportHtml(row.name)}</td>
+                    <td class="report-num" style="font-size:11px!important;font-weight:900;color:${row.total ? '#b91c1c' : '#94a3b8'};">${row.total || '-'}</td>
+                    <td style="text-align:right;white-space:normal;line-height:1.8;">
+                        ${qCount ? `<div style="font-weight:800;color:#92400e;margin-bottom:3px;">إجمالي الجودة: ${qCount}</div>` : ''}
+                        ${formatBreakdown(row.quality, qualityTypes)}
+                    </td>
+                    <td style="text-align:right;white-space:normal;line-height:1.8;">
+                        ${sCount ? `<div style="font-weight:800;color:#047857;margin-bottom:3px;">إجمالي الخدمة: ${sCount}</div>` : ''}
+                        ${formatBreakdown(row.service, serviceTypes)}
+                    </td>
+                </tr>`;
+            });
+
+            if (!rows.length) {
+                html += '<tr><td colspan="4" style="padding:14px;text-align:center;color:#64748b;">لا توجد مطاعم أو شكاوى مسجلة</td></tr>';
+            }
+
+            const qualityGrand = Array.from(qualityTotals.values()).reduce((sum, n) => sum + n, 0);
+            const serviceGrand = Array.from(serviceTotals.values()).reduce((sum, n) => sum + n, 0);
+            html += `<tr style="background:#dbeafe;font-weight:900;">
+                <td style="text-align:right;">الإجمالي العام</td>
+                <td class="report-num">${grandTotal}</td>
+                <td style="text-align:right;white-space:normal;">
+                    <div style="font-weight:900;color:#92400e;margin-bottom:3px;">إجمالي الجودة: ${qualityGrand}</div>
+                    ${formatBreakdown(qualityTotals, qualityTypes)}
+                </td>
+                <td style="text-align:right;white-space:normal;">
+                    <div style="font-weight:900;color:#047857;margin-bottom:3px;">إجمالي الخدمة: ${serviceGrand}</div>
+                    ${formatBreakdown(serviceTotals, serviceTypes)}
+                </td>
+            </tr></tbody></table>
+            <div style="font-size:8px;color:#64748b;margin-top:6px;">يشمل التقرير جميع المطاعم المسجلة، وتظهر المطاعم التي لا توجد عليها شكاوى في نهاية الجدول. تم ترتيب المطاعم تنازلياً حسب إجمالي الشكاوى.</div>
+                </div>`;
+            container.innerHTML = html;
+        }
+
         function renderReport1(container) {
             const { from, to } = getCurrentReportDateRange();
             const periodComplaints = getComplaintsInReportRange();
@@ -2068,48 +2203,43 @@
         }
 
         function renderReportDailyFull(container) {
-            const { from, to } = getCurrentReportDateRange();
-            const periodComplaints = getComplaintsInReportRange().slice().sort((a, b) =>
-                (a.date || '').localeCompare(b.date || '') || String(a.id || '').localeCompare(String(b.id || ''))
-            );
-            const periodSummary = getSupervisorPeriodSummaryRows(from, to, periodComplaints);
+            const selectedDate = document.getElementById('filter_date').value;
+            const dayComplaints = window.complaints.filter(c => c.date === selectedDate);
 
             let html = `
-                <div class="pdf-page-portrait shadow-xl" style="width:794px;">
-                    ${getHeaderHTML('تقرير تفاصيل الشكاوى اليومية الكامل ملحوقاً بالملخص', `الفترة من: <b>${from}</b> إلى: <b>${to}</b> | إجمالي الشكاوى: <b>${periodComplaints.length}</b>`)}
-                    <h4 style="font-size:9.5px; font-weight:bold; color:#b91c1c; margin:3px 0 1px 0;">أولاً: تفاصيل الشكاوى خلال الفترة المحددة:</h4>
-                    <table class="pdf-table" style="margin-bottom:6px; font-size:8px;">
+                <div class="pdf-page-portrait shadow-xl" style="width:794px;" data-keep-together="true">
+                    ${getHeaderHTML('تقرير تفاصيل الشكاوى اليومية الكامل ملحوقاً بالملخص', `تاريخ اليوم: <b>${selectedDate}</b>`)}
+                    <h4 style="font-size:9.5px; font-weight:bold; color:#b91c1c; margin:3px 0 1px 0;">أولاً: سجل الشكاوى تفصيلي لهذا اليوم:</h4>
+                    <table class="pdf-table" style="margin-bottom:6px;">
                         <thead>
                             <tr>
                                 <th style="width:5%;">م</th>
-                                <th style="width:9%;">التاريخ</th>
-                                <th style="width:9%;">المصدر</th>
+                                <th style="width:11%;">المصدر</th>
                                 <th style="width:12%;">الفرع</th>
-                                <th style="width:11%;">المشرف</th>
+                                <th style="width:12%;">المشرف</th>
                                 <th style="width:10%;">الهاتف</th>
-                                <th style="width:8%;">صورة</th>
-                                <th style="width:25%;">تفاصيل الشكوى</th>
-                                <th style="width:11%;">التصنيف</th>
+                                <th style="width:10%;">صورة</th>
+                                <th style="width:30%;">تفاصيل الشكوى</th>
+                                <th style="width:10%;">التصنيف</th>
                             </tr>
                         </thead>
                         <tbody>
             `;
 
-            if (periodComplaints.length === 0) {
-                html += `<tr><td colspan="9" style="padding:6px; color:#94a3b8;">لا توجد شكاوى مسجلة خلال الفترة المحددة</td></tr>`;
+            if (dayComplaints.length === 0) {
+                html += `<tr><td colspan="8" style="padding:6px; color:#94a3b8;">لا توجد شكاوى مسجلة في هذا اليوم</td></tr>`;
             } else {
-                periodComplaints.forEach((c, idx) => {
-                    const imgTag = c.image ? `<img src="${c.image}" style="width:30px;height:30px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;">` : '-';
+                dayComplaints.forEach((c, idx) => {
+                    const imgTag = c.image ? `<img src="${c.image}" style="width:32px;height:32px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;">` : '-';
                     html += `
                         <tr>
                             <td class="report-num" style="padding:2.5px 2px;">${idx + 1}</td>
-                            <td style="font-size:7.5px; padding:2.5px 2px;">${c.date || ''}</td>
                             <td style="font-size:8px; padding:2.5px 2px; font-weight:bold;">${c.source || 'نايف'}</td>
-                            <td style="font-weight:bold; font-size:8px; padding:2.5px 2px;">${c.branch || ''}</td>
-                            <td style="font-size:8px; padding:2.5px 2px;">${c.manager || ''}</td>
+                            <td style="font-weight:bold; font-size:8.5px; padding:2.5px 2px;">${c.branch || ''}</td>
+                            <td style="font-size:8.5px; padding:2.5px 2px;">${c.manager || ''}</td>
                             <td style="font-size:8px; padding:2.5px 2px;" class="report-num">${c.phone || ''}</td>
                             <td style="text-align:center; padding:2px;">${imgTag}</td>
-                            <td style="text-align:right; font-size:8px; padding:2.5px 5px; white-space:normal;">${c.details || ''}</td>
+                            <td style="text-align:right; font-size:8.5px; padding:2.5px 5px; white-space:normal;">${c.details || ''}</td>
                             <td style="font-size:7.5px; padding:2.5px 2px; white-space:normal;">${(c.types || []).join(', ')}</td>
                         </tr>
                     `;
@@ -2119,38 +2249,46 @@
             html += `
                         </tbody>
                     </table>
-                    <h4 style="font-size:9.5px; font-weight:bold; color:#1e3a8a; margin:6px 0 1px 0;">ثانياً: ملخص الشكاوى وتوزيعها على المشرفين خلال الفترة المحددة:</h4>
+
+                    <h4 style="font-size:9.5px; font-weight:bold; color:#1e3a8a; margin:6px 0 1px 0;">ثانياً: ملخص الشكاوى اليومية وتراكمي المشرفين والنسب:</h4>
                     <table class="pdf-table" style="margin-top:2px;">
                         <thead>
                             <tr>
-                                <th style="background-color:#1e3a8a; width:24%;">اسم المشرف</th>
-                                <th style="background-color:#0284c7; width:18%;">عدد الشكاوى خلال الفترة</th>
-                                <th style="background-color:#dc2626; width:14%;">عدد المطاعم</th>
-                                <th style="background-color:#0284c7; width:22%;">نسبة الشكاوى</th>
-                                <th style="background-color:#0284c7; width:22%;">المؤشر النسبي حسب عدد المطاعم</th>
+                                <th style="background-color:#1e3a8a; width:22%;">اسم المشرف</th>
+                                <th style="background-color:#0284c7; width:12%;">اليوم المحدد</th>
+                                <th style="background-color:#0284c7; width:14%;">الإجمالي حتى التاريخ</th>
+                                <th style="background-color:#dc2626; width:12%;">عدد المطاعم</th>
+                                <th style="background-color:#0284c7; width:20%;">نسبة كل مشرف حسب عدد مطاعمه</th>
+                                <th style="background-color:#0284c7; width:20%;">نسبة كل مشرف متوسط عدد مطاعم</th>
                             </tr>
                         </thead>
                         <tbody>
             `;
-            periodSummary.rows.forEach(r => {
+
+            const summary = getSupervisorSummaryRows(selectedDate);
+            summary.rows.forEach(r => {
                 html += `
                     <tr>
-                        <td style="font-weight:bold;text-align:right;padding:2.5px 5px;">${r.mgr}</td>
-                        <td style="background-color:#e0f2fe;padding:2.5px 2px;" class="report-num">${r.count === 0 ? '-' : r.count}</td>
+                        <td style="font-weight:bold;text-align:right;padding-right:8px;padding:2.5px 2px;">${r.mgr}</td>
+                        <td style="background-color:#e0f2fe;padding:2.5px 2px;" class="report-num">${r.dayC === 0 ? '-' : r.dayC}</td>
+                        <td style="background-color:#e0f2fe;padding:2.5px 2px;" class="report-num">${r.monthC === 0 ? '-' : r.monthC}</td>
                         <td style="background-color:#fef08a;padding:2.5px 2px;" class="report-num">${r.branchesCnt}</td>
-                        <td style="background-color:#fce7f3;padding:2.5px 2px;" class="report-num">${r.share === 0 ? '-' : '%' + r.share.toFixed(1)}</td>
-                        <td style="background-color:#fce7f3;padding:2.5px 2px;" class="report-num">${r.relative === 0 ? '-' : '%' + r.relative.toFixed(1)}</td>
+                        <td style="background-color:#fce7f3;padding:2.5px 2px;" class="report-num">${r.rBranch === 0 ? '-' : '%' + r.rBranch.toFixed(1)}</td>
+                        <td style="background-color:#fce7f3;padding:2.5px 2px;" class="report-num">${r.rAvg === 0 ? '-' : '%' + r.rAvg.toFixed(1)}</td>
                     </tr>`;
             });
-            const totals = periodSummary.totals;
+            const totals = summary.totals;
             html += `
                 <tr style="font-weight:900;background:#dbeafe;border-top:2px solid #1e3a8a;">
-                    <td style="text-align:right;padding:3px 5px;">الإجمالي</td>
-                    <td class="report-num" style="padding:3px 2px;">${totals.count || '-'}</td>
+                    <td style="text-align:right;padding-right:8px;padding:3px 2px;">الإجمالي</td>
+                    <td class="report-num" style="padding:3px 2px;">${totals.dayC === 0 ? '-' : totals.dayC}</td>
+                    <td class="report-num" style="padding:3px 2px;">${totals.monthC === 0 ? '-' : totals.monthC}</td>
                     <td class="report-num" style="padding:3px 2px;">${totals.branchesCnt}</td>
-                    <td class="report-num" style="padding:3px 2px;">${totals.count ? '100%' : '-'}</td>
-                    <td class="report-num" style="padding:3px 2px;">${totals.count ? '100%' : '-'}</td>
-                </tr>
+                    <td class="report-num" style="padding:3px 2px;">${totals.rBranch === 0 ? '-' : '%' + totals.rBranch.toFixed(1)}</td>
+                    <td class="report-num" style="padding:3px 2px;">${totals.rAvg === 0 ? '-' : '%' + totals.rAvg.toFixed(1)}</td>
+                </tr>`;
+
+            html += `
                         </tbody>
                     </table>
                 </div>
