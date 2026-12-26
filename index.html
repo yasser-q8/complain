@@ -159,10 +159,10 @@
                     <label class="block text-xs font-bold text-slate-700 mb-1">أدخل كلمة المرور للدخول:</label>
                     <input type="password" id="loginPasswordInput" placeholder="أدخل كلمة المرور..." class="w-full border border-slate-300 rounded-xl p-3 text-sm focus:ring-2 focus:ring-red-600 focus:outline-none" onkeydown="if(event.key==='Enter') handleLogin()">
                 </div>
-                <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 flex items-center justify-between">
-                    <span>كلمة مرور للدخول:</span>
-                    <span class="font-mono font-bold bg-white px-2 py-1 rounded border border-amber-300 text-red-700 text-sm">123</span>
-                </div>
+                <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                    <input type="checkbox" id="rememberDeviceCheckbox" checked class="w-4 h-4 accent-red-700">
+                    <span>تذكر هذا الجهاز (على جهاز موثوق فقط)</span>
+                </label>
                 <button onclick="handleLogin()" class="w-full bg-red-800 hover:bg-red-900 text-white font-bold py-3 rounded-xl shadow-lg transition duration-200 text-sm flex items-center justify-center">
                     <i class="fa-solid fa-right-to-bracket ml-2"></i> تسجـيل الدخـول
                 </button>
@@ -904,16 +904,45 @@
         const PASS_LEVEL_1 = "885522";
         const PASS_LEVEL_2 = "123";
         const PASS = "123321";
+        const REMEMBER_DEVICE_KEY = 'naif_remembered_access_level_v1';
         let passwordCallback = null;
+
+        // Store only the access level on this browser, never the actual password.
+        // The checkbox is enabled by default to avoid repeated login prompts on a trusted device.
+        function rememberDeviceAccess(level) {
+            try {
+                const remember = document.getElementById('rememberDeviceCheckbox');
+                if (remember && remember.checked) localStorage.setItem(REMEMBER_DEVICE_KEY, String(level));
+                else localStorage.removeItem(REMEMBER_DEVICE_KEY);
+            } catch (err) { console.warn('تعذر حفظ تفضيل تذكر الجهاز:', err); }
+        }
+
+        function restoreRememberedDevice() {
+            try {
+                const rememberedLevel = Number(localStorage.getItem(REMEMBER_DEVICE_KEY));
+                if (rememberedLevel !== 1 && rememberedLevel !== 2) return false;
+                currentUserLevel = rememberedLevel;
+                document.getElementById('loginScreen').classList.add('hidden');
+                initSystemAfterLogin();
+                return true;
+            } catch (err) {
+                console.warn('تعذر استعادة جلسة هذا الجهاز:', err);
+                return false;
+            }
+        }
 
         function handleLogin() {
             const pw = document.getElementById('loginPasswordInput').value.trim();
             if (pw === PASS_LEVEL_1) {
                 currentUserLevel = 1;
+                rememberDeviceAccess(currentUserLevel);
+                document.getElementById('loginPasswordInput').value = '';
                 document.getElementById('loginScreen').classList.add('hidden');
                 initSystemAfterLogin();
             } else if (pw === PASS_LEVEL_2) {
                 currentUserLevel = 2;
+                rememberDeviceAccess(currentUserLevel);
+                document.getElementById('loginPasswordInput').value = '';
                 document.getElementById('loginScreen').classList.add('hidden');
                 initSystemAfterLogin();
             } else {
@@ -925,7 +954,10 @@
 
         function logoutSystem() {
             currentUserLevel = null;
+            try { localStorage.removeItem(REMEMBER_DEVICE_KEY); } catch (err) {}
             document.getElementById('loginPasswordInput').value = '';
+            const remember = document.getElementById('rememberDeviceCheckbox');
+            if (remember) remember.checked = true;
             document.getElementById('loginScreen').classList.remove('hidden');
         }
 
@@ -1000,6 +1032,7 @@
         };
 
         window.onload = function() {
+            if (restoreRememberedDevice()) return;
             document.getElementById('loginPasswordInput').focus();
         };
 
@@ -2039,19 +2072,54 @@
             })[ch]);
         }
 
+        function normalizeComplaintTypeName(value) {
+            return String(value == null ? '' : value).normalize('NFKC')
+                .replace(/[\u0640\u064B-\u065F\u0670]/g, '')
+                .replace(/[إأآٱ]/g, 'ا')
+                .replace(/[ى]/g, 'ي')
+                .replace(/\s+/g, ' ').trim();
+        }
+
         function getComplaintSelectedTypeDefinitions(complaint) {
-            const definitions = window.complaintTypes || [];
+            const definitions = Array.isArray(window.complaintTypes) ? window.complaintTypes : [];
+            const byId = new Map();
+            const byName = new Map();
+            definitions.forEach(type => {
+                const id = String(type.id == null ? '' : type.id).trim();
+                const name = normalizeComplaintTypeName(type.name);
+                if (id && !byId.has(id)) byId.set(id, type);
+                if (name && !byName.has(name)) byName.set(name, type);
+            });
+
+            const ids = Array.isArray(complaint && complaint.typeIds) ? complaint.typeIds : [];
+            const names = Array.isArray(complaint && complaint.types) ? complaint.types : [];
             const selected = new Map();
-            const ids = Array.isArray(complaint.typeIds) ? complaint.typeIds : [];
-            ids.forEach(id => {
-                const definition = definitions.find(t => String(t.id) === String(id));
-                if (definition) selected.set(String(definition.id || definition.name), definition);
-            });
-            const names = Array.isArray(complaint.types) ? complaint.types : [];
-            names.forEach(name => {
-                const definition = definitions.find(t => String(t.name) === String(name));
-                if (definition) selected.set(String(definition.id || definition.name), definition);
-            });
+            const add = type => {
+                if (!type) return;
+                const key = String(type.id || normalizeComplaintTypeName(type.name));
+                if (key && !selected.has(key)) selected.set(key, type);
+            };
+
+            // The saved arrays are positionally paired when both are present:
+            // typeIds[i] and types[i] describe one selection, not two selections.
+            const pairedLength = Math.max(ids.length, names.length);
+            for (let i = 0; i < pairedLength; i++) {
+                const id = String(ids[i] == null ? '' : ids[i]).trim();
+                const nameKey = normalizeComplaintTypeName(names[i]);
+                const fromId = id ? byId.get(id) : null;
+                const fromName = nameKey ? byName.get(nameKey) : null;
+                // When both fields resolve to the same type, count it once. If they
+                // conflict, prefer the saved type name because it records what the
+                // user actually selected at complaint-entry time; keep the ID as a
+                // fallback for renamed/legacy types whose old name no longer exists.
+                if (fromId && fromName) {
+                    const sameType = String(fromId.id || '') === String(fromName.id || '') ||
+                        normalizeComplaintTypeName(fromId.name) === normalizeComplaintTypeName(fromName.name);
+                    add(sameType ? fromId : fromName);
+                } else {
+                    add(fromId || fromName);
+                }
+            }
             return Array.from(selected.values());
         }
 
@@ -2060,7 +2128,7 @@
             const periodComplaints = getComplaintsInReportRange();
             const allTypes = window.complaintTypes || [];
             const qualityTypes = allTypes.filter(t => /جودة|جوده/.test(String(t.category || '')));
-            const serviceTypes = allTypes.filter(t => /خدمة|خدمه|توصيل/.test(String(t.category || '')));
+            const serviceTypes = allTypes.filter(t => !/جودة|جوده/.test(String(t.category || '')));
 
             // Keep a visible placeholder column if a category has no configured types.
             const qualityColumns = qualityTypes.length ? qualityTypes : [{ name: 'لا توجد أنواع جودة', _placeholder: true }];
@@ -2089,7 +2157,9 @@
                     if (!typeName) return;
                     if (/جودة|جوده/.test(category)) {
                         stats.quality.set(typeName, (stats.quality.get(typeName) || 0) + 1);
-                    } else if (/خدمة|خدمه|توصيل/.test(category)) {
+                    } else {
+                        // All configured non-quality classifications belong in the Service group,
+                        // including the classifications created for Talabat and KeeTa sources.
                         stats.service.set(typeName, (stats.service.get(typeName) || 0) + 1);
                     }
                 });
@@ -2100,9 +2170,9 @@
 
             const qualityTotals = new Map();
             const serviceTotals = new Map();
-            let grandTotal = 0;
+            const rowDetailTotal = rows.reduce((sum, row) => sum + row.total, 0);
+            const grandTotal = periodComplaints.length;
             rows.forEach(row => {
-                grandTotal += row.total;
                 row.quality.forEach((count, name) => qualityTotals.set(name, (qualityTotals.get(name) || 0) + count));
                 row.service.forEach((count, name) => serviceTotals.set(name, (serviceTotals.get(name) || 0) + count));
             });
@@ -2163,7 +2233,7 @@
                 ${serviceColumns.map(type => type._placeholder ? `<td style="${dataCellStyle}"></td>` : `<td class="report-num" style="${dataCellStyle}font-weight:900;">${serviceTotals.get(String(type.name || '').trim()) || ''}</td>`).join('')}
             </tr>
             </tbody></table>
-            <div style="font-size:8px;color:#64748b;margin-top:6px;">كل نوع شكوى يظهر في عمود مستقل، والأرقام تمثل عدد مرات تسجيل النوع لكل مطعم خلال الفترة المحددة. قد يتجاوز مجموع أنواع الشكاوى عدد الشكاوى إذا تضمنت الشكوى الواحدة أكثر من تصنيف. تم ترتيب المطاعم تنازلياً حسب إجمالي الشكاوى.</div>
+            <div style="font-size:8px;color:#64748b;margin-top:6px;">إجمالي الشكاوى = عدد سجلات التفاصيل خلال الفترة (${periodComplaints.length}). كل شكوى تُحسب مرة واحدة في عمود «عدد الشكاوى»، أما أعمدة محروق وزفارة وبقية الأنواع فتحصي الشكاوى التي تضمنت كل نوع؛ لذلك لا يُشترط أن يساوي مجموع أعمدة الأنواع الإجمالي عند تعدد التصنيفات. ${rowDetailTotal === periodComplaints.length ? 'تمت مطابقة إجمالي صفوف المطاعم مع سجلات التفاصيل.' : `تنبيه مراجعة: مجموع صفوف المطاعم (${rowDetailTotal}) لا يطابق سجلات التفاصيل (${periodComplaints.length}).`} تم ترتيب المطاعم تنازلياً حسب إجمالي الشكاوى.</div>
                 </div>`;
             container.innerHTML = html;
         }
@@ -2304,47 +2374,23 @@
             // The real complaint count uses the same filtered records as the details for this period.
             const periodComplaints = getComplaintsInReportRange();
             const definitions = Array.isArray(window.complaintTypes) ? window.complaintTypes : [];
-            const normalizeTypeName = value => String(value == null ? '' : value)
-                .normalize('NFKC').replace(/[\u0640]/g, '')
-                .replace(/[إأآٱ]/g, 'ا').replace(/\s+/g, ' ').trim();
-            const typeById = new Map();
-            const typeByName = new Map();
             const counts = new Map();
-
             definitions.forEach(type => {
                 const id = String(type.id == null ? '' : type.id).trim();
-                const nameKey = normalizeTypeName(type.name);
-                if (id) {
-                    typeById.set(id, type);
-                    if (!counts.has(id)) counts.set(id, 0);
-                }
-                if (nameKey && !typeByName.has(nameKey)) typeByName.set(nameKey, type);
+                if (id && !counts.has(id)) counts.set(id, 0);
             });
 
             let complaintsWithoutTypes = 0;
             periodComplaints.forEach(complaint => {
-                // A complaint may be saved with both typeIds and names. Merge both sources,
-                // then count each configured type only once for this complaint.
-                const selectedIds = new Set();
-                const addType = type => {
-                    if (!type) return;
+                const selectedTypes = getComplaintSelectedTypeDefinitions(complaint);
+                const countedIds = new Set();
+                selectedTypes.forEach(type => {
                     const id = String(type.id == null ? '' : type.id).trim();
-                    if (!id || selectedIds.has(id)) return;
-                    selectedIds.add(id);
+                    if (!id || countedIds.has(id)) return;
+                    countedIds.add(id);
                     counts.set(id, (counts.get(id) || 0) + 1);
-                };
-
-                (Array.isArray(complaint.typeIds) ? complaint.typeIds : []).forEach(rawId => {
-                    const type = typeById.get(String(rawId == null ? '' : rawId).trim());
-                    if (type) addType(type);
                 });
-                // Always use the saved names as a fallback for legacy records or stale IDs.
-                (Array.isArray(complaint.types) ? complaint.types : []).forEach(rawName => {
-                    const type = typeByName.get(normalizeTypeName(rawName));
-                    if (type) addType(type);
-                });
-
-                if (!selectedIds.size) complaintsWithoutTypes++;
+                if (!countedIds.size) complaintsWithoutTypes++;
             });
 
             const rows = definitions.map(type => ({
@@ -2356,9 +2402,9 @@
             const maxV = Math.max(...rows.map(row => row.count), 1);
             let html = `
                 <div class="pdf-page-portrait shadow-xl">
-                    ${getHeaderHTML('تقرير تحليل أنواع وتصنيفات الشكاوى الإجمالي (تدرج الألوان)', `الفترة من <b>${from}</b> إلى <b>${to}</b> | عدد الشكاوى الفعلية: <b>${periodComplaints.length}</b>`)}
+                    ${getHeaderHTML('تقرير تحليل أنواع وتصنيفات الشكاوى الإجمالي (تدرج الألوان)', `الفترة من <b>${from}</b> إلى <b>${to}</b> | عدد سجلات الشكاوى بالتفصيل: <b>${periodComplaints.length}</b>`)}
                     <div style="display:flex;flex-wrap:wrap;gap:8px;margin:7px 0 10px;">
-                        <div style="border:1px solid #94a3b8;border-radius:5px;padding:6px 10px;background:#eff6ff;font-size:10px;font-weight:800;">إجمالي الشكاوى الفعلية: <span style="font-size:13px;color:#1d4ed8;">${periodComplaints.length}</span></div>
+                        <div style="border:1px solid #94a3b8;border-radius:5px;padding:6px 10px;background:#eff6ff;font-size:10px;font-weight:800;">عدد الشكاوى الفعلية (كل شكوى مرة واحدة): <span style="font-size:13px;color:#1d4ed8;">${periodComplaints.length}</span></div>
                         <div style="border:1px solid #94a3b8;border-radius:5px;padding:6px 10px;background:#f0fdf4;font-size:10px;font-weight:800;">إجمالي مرات اختيار التصنيفات: <span style="font-size:13px;color:#15803d;">${totalTypeSelections}</span></div>
                         <div style="border:1px solid #94a3b8;border-radius:5px;padding:6px 10px;background:#fff7ed;font-size:10px;font-weight:800;">شكاوى بلا تصنيف مطابق: <span style="font-size:13px;color:#c2410c;">${complaintsWithoutTypes}</span></div>
                     </div>
@@ -2384,7 +2430,7 @@
 
             html += `<tr style="font-weight:900;background:#dbeafe;"><td colspan="3" style="text-align:right;padding:6px;">إجمالي مرات اختيار التصنيفات (قد يزيد عن عدد الشكاوى لتعدد التصنيفات في الشكوى الواحدة)</td><td class="report-num">${totalTypeSelections || ''}</td><td class="report-num">${totalTypeSelections ? '100%' : '-'}</td></tr>`;
             html += `</tbody></table>
-                <div style="font-size:8px;color:#64748b;margin-top:7px;line-height:1.5;">عدد الشكاوى الفعلية هو عدد سجلات الشكاوى ضمن الفترة، ويطابق عدد التفاصيل. أما إجمالي مرات اختيار التصنيفات فيحسب كل نوع تم اختياره داخل الشكوى؛ لذلك قد يزيد عن عدد الشكاوى عندما تحتوي الشكوى الواحدة على أكثر من تصنيف. تمت مطابقة معرفات الأنواع وأسمائها معاً، واحتساب كل نوع مرة واحدة فقط داخل الشكوى الواحدة.</div>
+                <div style="font-size:8px;color:#64748b;margin-top:7px;line-height:1.5;">عدد الشكاوى الفعلية هو عدد سجلات الشكاوى ضمن الفترة، ويطابق عدد التفاصيل. عدد الشكاوى الفعلية يساوي عدد سجلات التفاصيل في الفترة نفسها. كل شكوى تُحسب مرة واحدة في هذا الإجمالي، بينما تُحسب التصنيفات في أعمدتها بشكل مستقل؛ لذلك قد يكون مجموع الأنواع أكبر عندما تحتوي الشكوى الواحدة على أكثر من نوع. عند وجود معرف واسم للتصنيف في السجل، يتم اعتبارهما اختياراً واحداً مرتبطاً بحسب ترتيب الحقول، منعاً للتكرار.</div>
                 </div>`;
             container.innerHTML = html;
         }
