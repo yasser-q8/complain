@@ -354,7 +354,10 @@
                     </div>
                 </div>
 
-                <button onclick="exportReportPDF()" class="bg-blue-800 hover:bg-blue-900 text-white font-bold px-5 py-2.5 rounded-lg text-sm shadow flex items-center transition"><i class="fa-solid fa-file-pdf text-lg ml-2"></i> تصدير وفتح التقرير PDF</button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="toggleZeroComplaintBranchesBtn" type="button" onclick="toggleZeroComplaintBranchesReport()" class="hidden bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-4 py-2.5 rounded-lg text-sm shadow transition" aria-pressed="false">إظهار المطاعم التي ليس بها شكاوى</button>
+                    <button onclick="exportReportPDF()" class="bg-blue-800 hover:bg-blue-900 text-white font-bold px-5 py-2.5 rounded-lg text-sm shadow flex items-center transition"><i class="fa-solid fa-file-pdf text-lg ml-2"></i> تصدير وفتح التقرير PDF</button>
+                </div>
             </div>
 
             <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 flex flex-wrap items-center gap-2 no-print">
@@ -1986,9 +1989,30 @@
             return { rows, totals };
         }
 
+        // Report 2: hide zero-complaint restaurants by default; users can toggle them on.
+        window.includeZeroComplaintBranchesReport = false;
+
+        window.updateZeroComplaintBranchesButton = function() {
+            const button = document.getElementById('toggleZeroComplaintBranchesBtn');
+            if (!button) return;
+            const isBranchTypeReport = document.getElementById('reportSelect')?.value === 'rep_branch_type_summary';
+            button.classList.toggle('hidden', !isBranchTypeReport);
+            button.textContent = window.includeZeroComplaintBranchesReport
+                ? 'إخفاء المطاعم التي ليس بها شكاوى'
+                : 'إظهار المطاعم التي ليس بها شكاوى';
+            button.setAttribute('aria-pressed', window.includeZeroComplaintBranchesReport ? 'true' : 'false');
+        };
+
+        window.toggleZeroComplaintBranchesReport = function() {
+            window.includeZeroComplaintBranchesReport = !window.includeZeroComplaintBranchesReport;
+            window.updateZeroComplaintBranchesButton();
+            window.renderActiveReport();
+        };
+
         window.renderActiveReport = function() {
             const repType = document.getElementById('reportSelect').value;
             const container = document.getElementById('reportContainer');
+            window.updateZeroComplaintBranchesButton();
             
             if (repType === 'rep1') renderReport1(container);
             else if (repType === 'rep_daily_full') renderReportDailyFull(container);
@@ -2165,7 +2189,10 @@
                 });
             });
 
-            const rows = Array.from(branchStats.entries()).map(([name, stats]) => ({ name, ...stats }))
+            const rows = Array.from(branchStats.entries())
+                .map(([name, stats]) => ({ name, ...stats }))
+                // Zero-complaint restaurants are optional and are hidden by default.
+                .filter(row => window.includeZeroComplaintBranchesReport || row.total > 0)
                 .sort((a, b) => (b.total - a.total) || a.name.localeCompare(b.name, 'ar'));
 
             const qualityTotals = new Map();
@@ -2191,7 +2218,7 @@
 
             let html = `
                 <div class="pdf-page-landscape shadow-xl" style="overflow:visible;">
-                    ${getHeaderHTML('تقرير الشكاوى حسب المطعم وأنواع الجودة والخدمة', `الفترة من <b>${from}</b> إلى <b>${to}</b> | إجمالي الشكاوى: <b>${grandTotal}</b> | ترتيب المطاعم من الأعلى إلى الأقل حسب إجمالي الشكاوى`)}
+                    ${getHeaderHTML('تقرير الشكاوى حسب المطعم وأنواع الجودة والخدمة', `الفترة من <b>${from}</b> إلى <b>${to}</b> | إجمالي الشكاوى: <b>${grandTotal}</b> | ${window.includeZeroComplaintBranchesReport ? 'يشمل المطاعم التي ليس بها شكاوى' : 'يعرض المطاعم التي لديها شكاوى فقط'} | ترتيب المطاعم من الأعلى إلى الأقل حسب إجمالي الشكاوى`)}
                     <table class="pdf-table branch-type-matrix" style="width:100%;table-layout:fixed;border-collapse:collapse;margin-top:8px;">
                         <colgroup>
                             <col style="width:18%;">
