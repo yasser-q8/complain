@@ -2300,37 +2300,92 @@
         }
 
         function renderReport2(container) {
-            const { from: fromDate, to: toDate } = getCurrentReportDateRange();
-            const counts = {};
-            window.complaintTypes.forEach(t => counts[t.id] = 0);
-            getComplaintsInReportRange().forEach(c => {
-                if (Array.isArray(c.typeIds) && c.typeIds.length) c.typeIds.forEach(id => { if (counts[id] !== undefined) counts[id]++; });
-                else (c.types || []).forEach(name => window.complaintTypes.filter(t => t.name === name).forEach(t => counts[t.id]++));
-            });
-            const maxV = Math.max(...Object.values(counts), 1);
-            const total = Object.values(counts).reduce((a,b)=>a+b, 0);
+            const { from, to } = getCurrentReportDateRange();
+            // The real complaint count uses the same filtered records as the details for this period.
+            const periodComplaints = getComplaintsInReportRange();
+            const definitions = Array.isArray(window.complaintTypes) ? window.complaintTypes : [];
+            const normalizeTypeName = value => String(value == null ? '' : value)
+                .normalize('NFKC').replace(/[\u0640]/g, '')
+                .replace(/[إأآٱ]/g, 'ا').replace(/\s+/g, ' ').trim();
+            const typeById = new Map();
+            const typeByName = new Map();
+            const counts = new Map();
 
+            definitions.forEach(type => {
+                const id = String(type.id == null ? '' : type.id).trim();
+                const nameKey = normalizeTypeName(type.name);
+                if (id) {
+                    typeById.set(id, type);
+                    if (!counts.has(id)) counts.set(id, 0);
+                }
+                if (nameKey && !typeByName.has(nameKey)) typeByName.set(nameKey, type);
+            });
+
+            let complaintsWithoutTypes = 0;
+            periodComplaints.forEach(complaint => {
+                // A complaint may be saved with both typeIds and names. Merge both sources,
+                // then count each configured type only once for this complaint.
+                const selectedIds = new Set();
+                const addType = type => {
+                    if (!type) return;
+                    const id = String(type.id == null ? '' : type.id).trim();
+                    if (!id || selectedIds.has(id)) return;
+                    selectedIds.add(id);
+                    counts.set(id, (counts.get(id) || 0) + 1);
+                };
+
+                (Array.isArray(complaint.typeIds) ? complaint.typeIds : []).forEach(rawId => {
+                    const type = typeById.get(String(rawId == null ? '' : rawId).trim());
+                    if (type) addType(type);
+                });
+                // Always use the saved names as a fallback for legacy records or stale IDs.
+                (Array.isArray(complaint.types) ? complaint.types : []).forEach(rawName => {
+                    const type = typeByName.get(normalizeTypeName(rawName));
+                    if (type) addType(type);
+                });
+
+                if (!selectedIds.size) complaintsWithoutTypes++;
+            });
+
+            const rows = definitions.map(type => ({
+                name: String(type.name || ''),
+                category: String(type.category || 'غير محدد'),
+                count: counts.get(String(type.id == null ? '' : type.id).trim()) || 0
+            }));
+            const totalTypeSelections = rows.reduce((sum, row) => sum + row.count, 0);
+            const maxV = Math.max(...rows.map(row => row.count), 1);
             let html = `
                 <div class="pdf-page-portrait shadow-xl">
-                    ${getHeaderHTML('تقرير تحليل أنواع وتصنيفات الشكاوى الإجمالي (تدرج الألوان)', `الفترة من <b>${fromDate}</b> إلى <b>${toDate}</b>`)}
+                    ${getHeaderHTML('تقرير تحليل أنواع وتصنيفات الشكاوى الإجمالي (تدرج الألوان)', `الفترة من <b>${from}</b> إلى <b>${to}</b> | عدد الشكاوى الفعلية: <b>${periodComplaints.length}</b>`)}
+                    <div style="display:flex;flex-wrap:wrap;gap:8px;margin:7px 0 10px;">
+                        <div style="border:1px solid #94a3b8;border-radius:5px;padding:6px 10px;background:#eff6ff;font-size:10px;font-weight:800;">إجمالي الشكاوى الفعلية: <span style="font-size:13px;color:#1d4ed8;">${periodComplaints.length}</span></div>
+                        <div style="border:1px solid #94a3b8;border-radius:5px;padding:6px 10px;background:#f0fdf4;font-size:10px;font-weight:800;">إجمالي مرات اختيار التصنيفات: <span style="font-size:13px;color:#15803d;">${totalTypeSelections}</span></div>
+                        <div style="border:1px solid #94a3b8;border-radius:5px;padding:6px 10px;background:#fff7ed;font-size:10px;font-weight:800;">شكاوى بلا تصنيف مطابق: <span style="font-size:13px;color:#c2410c;">${complaintsWithoutTypes}</span></div>
+                    </div>
                     <table class="pdf-table">
-                        <thead><tr><th>م</th><th>نوع الشكوى</th><th>الفئة الرئيسية</th><th>عدد الشكاوى</th><th>النسبة من الإجمالي</th></tr></thead>
-                        <tbody>
-            `;
-            window.complaintTypes.forEach((tObj, i) => {
-                const c = counts[tObj.id] || 0;
+                        <thead><tr><th>م</th><th>نوع الشكوى</th><th>الفئة الرئيسية</th><th>عدد الشكاوى التي تضمنت النوع</th><th>النسبة من مرات اختيار التصنيفات</th></tr></thead>
+                        <tbody>`;
+
+            rows.forEach((row, i) => {
+                const count = row.count || 0;
+                const ratio = count > 0 && totalTypeSelections > 0
+                    ? '%' + ((count / totalTypeSelections) * 100).toFixed(1)
+                    : '-';
                 let bgStyle = '';
-                if (c === 0) bgStyle = 'background-color:#dcfce7; color:#14532d; font-weight:bold;';
+                if (count === 0) bgStyle = 'background-color:#f8fafc;color:#94a3b8;';
                 else {
-                    const ratio = c / maxV;
-                    const g = Math.round(165 + (255 - 165) * (1 - ratio));
-                    const b = Math.round(165 + (255 - 165) * (1 - ratio));
-                    bgStyle = `background-color: rgb(252, ${g}, ${b}); ${ratio > 0.6 ? 'font-weight:bold; color:#7f1d1d;' : ''}`;
+                    const intensity = count / maxV;
+                    const g = Math.round(165 + (255 - 165) * (1 - intensity));
+                    const b = Math.round(165 + (255 - 165) * (1 - intensity));
+                    bgStyle = `background-color:rgb(252,${g},${b});${intensity > 0.6 ? 'font-weight:bold;color:#7f1d1d;' : ''}`;
                 }
-                const ratioVal = c > 0 && total > 0 ? '%' + ((c / total) * 100).toFixed(1) : '-';
-                html += `<tr style="${bgStyle}"><td class="report-num">${i + 1}</td><td style="font-weight:bold;text-align:right;padding-right:15px;">${tObj.name}</td><td>${tObj.category}</td><td class="report-num">${c}</td><td class="report-num">${ratioVal}</td></tr>`;
+                html += `<tr style="${bgStyle}"><td class="report-num">${i + 1}</td><td style="font-weight:bold;text-align:right;padding-right:10px;">${escapeReportHtml(row.name)}</td><td>${escapeReportHtml(row.category)}</td><td class="report-num">${count || ''}</td><td class="report-num">${ratio}</td></tr>`;
             });
-            html += `</tbody></table></div>`;
+
+            html += `<tr style="font-weight:900;background:#dbeafe;"><td colspan="3" style="text-align:right;padding:6px;">إجمالي مرات اختيار التصنيفات (قد يزيد عن عدد الشكاوى لتعدد التصنيفات في الشكوى الواحدة)</td><td class="report-num">${totalTypeSelections || ''}</td><td class="report-num">${totalTypeSelections ? '100%' : '-'}</td></tr>`;
+            html += `</tbody></table>
+                <div style="font-size:8px;color:#64748b;margin-top:7px;line-height:1.5;">عدد الشكاوى الفعلية هو عدد سجلات الشكاوى ضمن الفترة، ويطابق عدد التفاصيل. أما إجمالي مرات اختيار التصنيفات فيحسب كل نوع تم اختياره داخل الشكوى؛ لذلك قد يزيد عن عدد الشكاوى عندما تحتوي الشكوى الواحدة على أكثر من تصنيف. تمت مطابقة معرفات الأنواع وأسمائها معاً، واحتساب كل نوع مرة واحدة فقط داخل الشكوى الواحدة.</div>
+                </div>`;
             container.innerHTML = html;
         }
 
@@ -2393,7 +2448,7 @@
                 (branchChunks.length ? branchChunks : [[]]).forEach((branchChunk, branchPageIdx) => {
                     pageNo++;
                     fullHtml += `<div class="pdf-page-landscape shadow-xl page-block" style="margin-bottom:25px;">
-                        ${getHeaderHTML(`تقرير مصفوفة المطاعم وأيام الفترة المحددة - صفحة ${pageNo} من ${totalPages}`, `الفترة من <b>${from}</b> إلى <b>${to}</b> | الإجمالي في عمود الإجمالي محسوب لكامل الفترة`) }
+                        ${getHeaderHTML(`تقرير مصفوفة المطاعم وأيام الفترة المحددة - ${pageNo} of ${totalPages}`, `الفترة من <b>${from}</b> إلى <b>${to}</b> | الإجمالي في عمود الإجمالي محسوب لكامل الفترة`) }
                         <table class="pdf-table matrix-table"><thead><tr>
                             <th style="width:16%;padding:3px 2px;">اسم المطعم</th>`;
                     dateChunk.forEach(dateStr => {
@@ -2713,9 +2768,9 @@
                     // Render Arabic page numbering in the browser before capture.
                     // jsPDF's built-in fonts do not shape Arabic correctly and produced garbled text.
                     const pageFooter = document.createElement('div');
-                    pageFooter.className = 'pdf-arabic-page-number';
-                    pageFooter.textContent = `صفحة ${i + 1} من ${pages.length}`;
-                    pageFooter.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:7px;padding:3px 0 1px;text-align:center;direction:rtl;unicode-bidi:plaintext;font-family:Cairo,Arial,sans-serif;font-size:10px;font-weight:700;color:#64748b;line-height:1.35;';
+                    pageFooter.className = 'pdf-page-number';
+                    pageFooter.textContent = `${i + 1} of ${pages.length}`;
+                    pageFooter.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:7px;padding:3px 0 1px;text-align:center;direction:ltr;unicode-bidi:plaintext;font-family:Arial,sans-serif;font-size:10px;font-weight:700;color:#64748b;line-height:1.35;';
                     element.appendChild(pageFooter);
                     // The page was captured above; add the footer as a small HTML-rendered strip
                     // on a second lightweight capture so Arabic text stays correctly shaped.
