@@ -4559,6 +4559,45 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
     if (p === 'kt') { const load = window.loadKeeta; window.loadKeeta = async () => { sync(); return load(); }; }
     sync();
   });
+  // 6) قفل صفحات التقارير: كلمة المرور مرة واحدة على كل جهاز مصرح له
+  const REPORTS_PASSWORD = '8520', REPORTS_KEY = 'naif_reports_device';
+  let reportsAllowed = false;
+  try { reportsAllowed = localStorage.getItem(REPORTS_KEY) === REPORTS_PASSWORD; } catch (_) {}
+  function openReportsLock(button) {
+    if (document.getElementById('reportsLock')) return;
+    const overlay = document.createElement('div');
+    overlay.id = 'reportsLock';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.35)';
+    overlay.innerHTML = `<form style="background:#fff;width:100%;max-width:340px;border-radius:16px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.25);text-align:center" dir="rtl">
+      <div style="font-size:17px;font-weight:800;color:#7f1d1d;margin-bottom:12px"><i class="fa-solid fa-lock ml-1"></i> كلمة مرور التقارير</div>
+      <input type="password" inputmode="numeric" autocomplete="off" style="width:100%;box-sizing:border-box;border:2px solid #cbd5e1;border-radius:10px;padding:10px;text-align:center;font-size:18px;color:#0f172a;background:#fff">
+      <div data-error style="min-height:22px;color:#dc2626;font-size:12px;font-weight:700;margin-top:6px"></div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button type="submit" style="flex:1;background:#047857;color:#fff;font-weight:800;border-radius:10px;padding:10px">دخول</button>
+        <button type="button" data-cancel style="flex:1;background:#e2e8f0;color:#0f172a;font-weight:800;border-radius:10px;padding:10px">إلغاء</button>
+      </div></form>`;
+    document.body.appendChild(overlay);
+    const input = overlay.querySelector('input');
+    input.focus();
+    overlay.querySelector('[data-cancel]').onclick = () => overlay.remove();
+    overlay.onkeydown = e => { if (e.key === 'Escape') overlay.remove(); };
+    overlay.querySelector('form').onsubmit = e => {
+      e.preventDefault();
+      if (input.value.trim() !== REPORTS_PASSWORD) {
+        overlay.querySelector('[data-error]').textContent = 'كلمة المرور غير صحيحة.';
+        input.value = ''; input.focus(); return;
+      }
+      reportsAllowed = true;
+      try { localStorage.setItem(REPORTS_KEY, REPORTS_PASSWORD); } catch (_) {}
+      overlay.remove(); button.click();
+    };
+  }
+  document.addEventListener('click', e => {
+    const button = e.target.closest && e.target.closest('#btn-reports, #btn-treports, #btn-kreports, #btn-unified, #btn-talabat, #btn-keeta');
+    if (!button || reportsAllowed) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    openReportsLock(button);
+  }, true);
 })();
 </script>
 </body>
