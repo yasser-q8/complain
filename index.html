@@ -141,6 +141,7 @@
 #branchDropdown > div { font-size: 115% !important; padding: .65rem .6rem !important; }
 #branchDropdown > div span { font-size: 90% !important; }
 </style>
+<style>#btn-entry{--nav:#047857}#btn-reports{--nav:#1d4ed8}#btn-list{--nav:#6d28d9}#btn-talabat{--nav:#c2410c}#btn-keeta{--nav:#0f766e}#btn-treports{--nav:#be185d}#btn-kreports{--nav:#0369a1}#btn-unified{--nav:#4338ca}#btn-settings{--nav:#475569}.nav-btn[id]{background:var(--nav)!important;color:#fff!important;border:2px solid rgba(255,255,255,.55)}.nav-btn[id].bg-yellow-500{background:#facc15!important;color:#0f172a!important;border-color:#fff;box-shadow:0 0 0 3px #0f172a!important}</style>
 </head>
 <body>
 
@@ -757,7 +758,7 @@
     <!-- Firebase: per-record storage, incremental realtime sync -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, collection, onSnapshot, runTransaction, deleteDoc, serverTimestamp, query, where, writeBatch, getDocsFromCache, Timestamp, arrayUnion, arrayRemove, CACHE_SIZE_UNLIMITED } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, collection, onSnapshot, runTransaction, deleteDoc, serverTimestamp, query, where, writeBatch, getDocsFromCache, Timestamp, arrayUnion, arrayRemove, CACHE_SIZE_UNLIMITED, getDocsFromServer } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
         const firebaseConfig = {
@@ -828,12 +829,14 @@
         // Only manager-level users (level 1) may select/delete imported Talabat complaints.
         window.talabatSelectedDeleteIds = window.talabatSelectedDeleteIds || new Set();
         window.saveTalabatComplaintsCloud = async function(records) {
+  talabatRangeMemo.clear();
             // Wait for the initial Firebase authentication attempt instead of reporting
             // a false "offline" error while the app is still starting on a fresh device.
             if (!cloudReady && window.firebaseStartupPromise) {
                 try { await window.firebaseStartupPromise; } catch (_) { /* checked below */ }
             }
             if (!cloudReady) throw new Error('لم يكتمل تسجيل الدخول إلى Firebase. أعد تحميل الصفحة وتأكد من اتصال الإنترنت وتفعيل Anonymous Authentication.');
+            talabatRangeMemo.clear();
             let rows = Array.isArray(records) ? records : [];
             // لا نعيد كتابة السجلات الموجودة بنفس البيانات: كل كتابة تُقرأ مرة أخرى في كل جهاز فاتح.
             const dates = rows.map(r => r.date).filter(Boolean).sort();
@@ -872,11 +875,50 @@
             return committed;
         };
         // الحذف يتم هنا لأن دوال Firestore وحالة الاتصال غير متاحة خارج هذا الجزء.
-        window.deleteTalabatComplaintsCloud = async function(ids) {
+        const keetaMemo = new Map();
+window.saveKeetaCloud = async function(rows) {
+  keetaMemo.clear();
+  if (window.firebaseStartupPromise) await window.firebaseStartupPromise;
+  if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بقاعدة البيانات.');
+  for (let i = 0; i < rows.length; i += 450) {
+    const batch = writeBatch(db);
+    rows.slice(i, i + 450).forEach(r => batch.set(doc(db, 'keeta_complaints', r.id), { ...r, updatedAt: serverTimestamp(), updatedByDevice: deviceKey }, { merge: true }));
+    await batch.commit();
+  }
+};
+window.fetchKeetaRangeCloud = async function(from, to) {
+  if (window.firebaseStartupPromise) await window.firebaseStartupPromise;
+  if (!cloudReady) throw new Error('لم يكتمل الاتصال بقاعدة البيانات.');
+  const key = from + '|' + to, hit = keetaMemo.get(key);
+  if (hit && Date.now() - hit.at < 300000) return hit.rows;
+  const snap = await getDocs(query(collection(db, 'keeta_complaints'), where('date', '>=', from), where('date', '<=', to)));
+  const rows = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+  keetaMemo.set(key, { at: Date.now(), rows });
+  return rows;
+};
+window.deleteKeetaCloud = async function(id) {
+  keetaMemo.clear();
+  if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بقاعدة البيانات.');
+  const batch = writeBatch(db); batch.delete(doc(db, 'keeta_complaints', id)); await batch.commit();
+};
+window.deleteTalabatComplaintsCloud = async function(ids) {
             if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بقاعدة البيانات. لم يتم حذف أي سجل.');
+            talabatRangeMemo.clear();
             const batch = writeBatch(db);
             ids.forEach(id => batch.delete(doc(db, 'talabat_complaints', id)));
             await batch.commit();
+        };
+        // يُقرأ من السحابة عند طلب التقرير الموحد فقط، ويُحتفظ به 5 دقائق لتوفير القراءات.
+        const talabatRangeMemo = new Map();
+        window.fetchTalabatRangeCloud = async function(from, to) {
+            if (window.firebaseStartupPromise) await window.firebaseStartupPromise;
+            if (!cloudReady) throw new Error('لم يكتمل الاتصال بقاعدة البيانات.');
+            const key = from + '|' + to, hit = talabatRangeMemo.get(key);
+            if (hit && Date.now() - hit.at < 300000) return hit.rows;
+            const snap = await getDocsFromServer(query(collection(db, 'talabat_complaints'), where('date', '>=', from), where('date', '<=', to)));
+            const rows = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+            talabatRangeMemo.set(key, { at: Date.now(), rows });
+            return rows;
         };
         window.stopTalabatComplaintsRealtime = function() {
             if (stopTalabatComplaintsListener) stopTalabatComplaintsListener();
@@ -1573,7 +1615,7 @@
                 }
             }
             if (tabName !== 'talabat' && window.stopTalabatComplaintsRealtime) window.stopTalabatComplaintsRealtime();
-            ['entry', 'reports', 'list', 'talabat', 'settings'].forEach(t => {
+            ['entry', 'reports', 'list', 'talabat', 'keeta', 'treports', 'kreports', 'unified', 'settings'].forEach(t => {
                 const tabEl = document.getElementById(`tab-${t}`);
                 if (tabEl) tabEl.classList.add('hidden');
                 const btn = document.getElementById(`btn-${t}`);
@@ -3997,6 +4039,527 @@
             }
         };
 
+</script>
+<script>
+        // ===================== تقارير طلبات والتقرير الموحد =====================
+        (function () {
+            const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            const norm = v => String(v == null ? '' : v).replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+            const UNKNOWN = 'غير محدد';
+            const SOURCES = ['نايف', 'طلبات (يدوي)', 'كيتا', 'طلبات (Excel)', 'كيتا (Excel)'];
+            const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+            const pct = (n, t) => t ? (n / t * 100).toFixed(1) + '%' : '0%';
+
+            // ---------- توحيد شكل السجلات ----------
+            function canonical(branchName, manager, ops) {
+                const branch = findTalabatMasterBranch(branchName || '');
+                const known = (window.supervisors || []).find(s => norm(s) === norm(manager));
+                return { branch: branch?.name || branchName || 'غير مربوط', manager: known || manager || UNKNOWN, ops: ops || branch?.ops || UNKNOWN };
+            }
+            function fromTalabat(row) {
+                const r = resolveTalabatComplaint(row);
+                const master = findTalabatMasterBranch(r.branchName || '');
+                // المشرف حسب قائمة المطاعم الأساسية، حتى لا يتكرر الاسم بإملائين
+                const c = canonical(r.branchName, master?.manager || r.manager, master?.ops || r.ops);
+                const time = String(row.deliveredAt || '').match(/[T ](\d{1,2}):/);
+                return { ...c, date: row.date || String(row.deliveredAt || '').slice(0, 10), source: 'طلبات (Excel)', hour: time ? Number(time[1]) : null,
+                    reasons: [String(row.reason || '').replace(/\s+/g, ' ').trim() || UNKNOWN], ref: row.orderNo || '', details: row.reason || '' };
+            }
+            function fromNaif(row) {
+                const c = canonical(row.branch, row.manager, row.ops);
+                const source = row.source === 'طلبات' ? 'طلبات (يدوي)' : (row.source === 'كيتا' ? 'كيتا' : 'نايف');
+                return { ...c, date: row.date || '', source, hour: null, reasons: (row.types && row.types.length) ? row.types : [UNKNOWN], ref: row.phone || '', details: row.details || '' };
+            }
+
+            // ---------- بناء أقسام التقرير (تُستخدم للعرض و PDF و Excel) ----------
+            function group(rows, keyFn) {
+                const map = new Map();
+                rows.forEach(r => [].concat(keyFn(r)).forEach(k => { if (!map.has(k)) map.set(k, []); map.get(k).push(r); }));
+                return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length || String(a[0]).localeCompare(String(b[0]), 'ar'));
+            }
+            const top = (rows, keyFn) => { const g = group(rows, keyFn)[0]; return g ? `${g[0]} (${g[1].length})` : '—'; };
+            const bySource = list => SOURCES.map(s => list.filter(r => r.source === s).length);
+
+            function buildSections(rows, unified) {
+                const total = rows.length;
+                const src = unified ? SOURCES : [];
+                const srcCells = list => unified ? bySource(list) : [];
+                const srcTotals = () => unified ? bySource(rows) : [];
+                const s = {};
+
+                const supervisors = group(rows, r => r.manager);
+                s.supervisors = [{ title: 'أداء مشرفي المناطق', sheet: 'المشرفين',
+                    head: ['م', 'المشرف', ...src, 'الإجمالي', 'النسبة', 'مطاعم بها شكاوى', 'متوسط لكل مطعم', 'أكثر سبب'],
+                    rows: supervisors.map(([name, list], i) => { const n = new Set(list.map(r => r.branch)).size;
+                        return [i + 1, name, ...srcCells(list), list.length, pct(list.length, total), n, Number((list.length / n).toFixed(1)), top(list, r => r.reasons)]; }),
+                    total: ['', 'الإجمالي', ...srcTotals(), total, total ? '100%' : '0%', new Set(rows.map(r => r.branch)).size, '', ''],
+                    heat: 2 + src.length }];
+
+                const branches = group(rows, r => r.branch);
+                s.branches = [{ title: 'ترتيب المطاعم حسب عدد الشكاوى', sheet: 'المطاعم',
+                    head: ['الترتيب', 'المطعم', 'المشرف', 'مدير التشغيل', ...src, 'الإجمالي', 'النسبة', 'أكثر سبب'],
+                    rows: branches.map(([name, list], i) => [i + 1, name, list[0].manager, list[0].ops, ...srcCells(list), list.length, pct(list.length, total), top(list, r => r.reasons)]),
+                    total: ['', 'الإجمالي', '', '', ...srcTotals(), total, total ? '100%' : '0%', ''],
+                    heat: 4 + src.length }];
+
+                const reasons = group(rows, r => r.reasons);
+                s.reasons = [{ title: unified ? 'أسباب وتصنيفات الشكاوى' : 'أسباب الشكاوى', sheet: 'الأسباب',
+                    head: ['م', 'السبب', ...src, 'العدد', 'النسبة من الشكاوى', 'أكثر مطعم'],
+                    rows: reasons.map(([name, list], i) => [i + 1, name, ...srcCells(list), list.length, pct(list.length, total), top(list, r => r.branch)]),
+                    total: null, heat: 2 + src.length }];
+
+                const mgrNames = supervisors.map(x => x[0]);
+                const days = group(rows, r => r.date).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+                s.time = [{ title: 'الحركة اليومية حسب المشرف', sheet: 'اليومي',
+                    head: ['التاريخ', 'اليوم', ...mgrNames, 'الإجمالي'],
+                    rows: days.map(([date, list]) => [date, DAYS[new Date(date + 'T12:00:00').getDay()] || '', ...mgrNames.map(m => list.filter(r => r.manager === m).length), list.length]),
+                    total: ['الإجمالي', '', ...supervisors.map(x => x[1].length), total], heat: 2 + mgrNames.length },
+                    { title: 'الشكاوى حسب أيام الأسبوع', sheet: 'أيام الأسبوع', head: ['اليوم', 'العدد', 'النسبة'],
+                    rows: DAYS.map((d, i) => { const n = rows.filter(r => new Date(r.date + 'T12:00:00').getDay() === i).length; return [d, n, pct(n, total)]; }),
+                    total: ['الإجمالي', total, total ? '100%' : '0%'], heat: 1 }];
+                const timed = rows.filter(r => r.hour !== null && r.hour !== undefined);
+                // الوقت 00:00 في كل السجلات يعني أن الملف لا يحتوي على ساعة التوصيل
+                if (timed.some(r => r.hour !== 0)) {
+                    const hours = group(timed, r => r.hour).sort((a, b) => a[0] - b[0]);
+                    s.time.push({ title: unified ? 'ساعات الذروة (شكاوى Excel فقط)' : 'ساعات الذروة حسب وقت التوصيل', sheet: 'ساعات الذروة', head: ['الساعة', 'العدد', 'النسبة'],
+                        rows: hours.map(([h, list]) => [String(h).padStart(2, '0') + ':00', list.length, pct(list.length, timed.length)]),
+                        total: ['الإجمالي', timed.length, '100%'], heat: 1 });
+                }
+
+                const opsGroups = group(rows, r => r.ops);
+                s.summary = [{ title: 'ملخص مديري التشغيل', sheet: 'مديري التشغيل', head: ['مدير التشغيل', ...src, 'الإجمالي', 'النسبة'],
+                    rows: opsGroups.map(([name, list]) => [name, ...srcCells(list), list.length, pct(list.length, total)]),
+                    total: ['الإجمالي', ...srcTotals(), total, total ? '100%' : '0%'], heat: 1 + src.length }];
+                if (unified) s.summary.push({ title: 'توزيع الشكاوى حسب المصدر', sheet: 'المصادر', head: ['المصدر', 'العدد', 'النسبة'],
+                    rows: SOURCES.map((name, i) => [name, bySource(rows)[i], pct(bySource(rows)[i], total)]),
+                    total: ['الإجمالي', total, total ? '100%' : '0%'], heat: 1 });
+                s.summary.push(
+                    { title: 'أعلى 10 مطاعم', sheet: 'أعلى 10 مطاعم', head: ['الترتيب', 'المطعم', 'المشرف', 'العدد', 'النسبة'],
+                      rows: branches.slice(0, 10).map(([name, list], i) => [i + 1, name, list[0].manager, list.length, pct(list.length, total)]), total: null, heat: 3 },
+                    { title: 'أعلى 10 أسباب', sheet: 'أعلى 10 أسباب', head: ['م', 'السبب', 'العدد', 'النسبة'],
+                      rows: reasons.slice(0, 10).map(([name, list], i) => [i + 1, name, list.length, pct(list.length, total)]), total: null, heat: 2 });
+
+                // ---------- المقارنات ----------
+                const master = window.branches || [];
+                const branchTotal = (field, name) => master.filter(b => norm(b[field]) === norm(name)).length;
+                const perBranch = (n, b) => b ? Number((n / b).toFixed(2)) : '—';
+                const vsAverage = (value, avg) => (typeof value !== 'number' || !avg) ? '—' : (value > avg ? 'أعلى من المتوسط ▲' : (value < avg ? 'أقل من المتوسط ▼' : 'مساوٍ للمتوسط'));
+                const realNames = (list, field) => Array.from(new Set([...list, ...rows.map(r => r[field])])).filter(n => n && n !== UNKNOWN)
+                    .filter((n, i, a) => a.findIndex(x => norm(x) === norm(n)) === i);
+                function compare(field, label, names) {
+                    const data = names.map(name => {
+                        const list = rows.filter(r => norm(r[field]) === norm(name));
+                        const branches = branchTotal(field, name);
+                        return { name, list, branches, rate: perBranch(list.length, branches) };
+                    }).sort((a, b) => b.list.length - a.list.length);
+                    const counted = data.reduce((n, d) => n + d.list.length, 0);
+                    const rated = data.filter(d => typeof d.rate === 'number');
+                    const ratedBranches = rated.reduce((n, d) => n + d.branches, 0);
+                    const avg = ratedBranches ? rated.reduce((n, d) => n + d.list.length, 0) / ratedBranches : 0;
+                    const byRate = [...rated].sort((a, b) => a.rate - b.rate);
+                    return { title: `مقارنة ${label}`, sheet: `مقارنة ${label}`,
+                        head: [label, 'المطاعم المسؤول عنها', 'مطاعم بها شكاوى', ...src, 'عدد الشكاوى', 'النسبة من الإجمالي', 'شكوى لكل مطعم', 'مقارنة بالمتوسط', 'ترتيب الأفضل أداءً', 'أكثر سبب'],
+                        rows: data.map(d => [d.name, d.branches, new Set(d.list.map(r => r.branch)).size, ...srcCells(d.list), d.list.length, pct(d.list.length, total), d.rate,
+                            vsAverage(d.rate, Number(avg.toFixed(2))), byRate.indexOf(d) >= 0 ? byRate.findIndex(x => x.rate === d.rate) + 1 : '—', top(d.list, r => r.reasons)]),
+                        total: ['الإجمالي', data.reduce((n, d) => n + d.branches, 0), '', ...(unified ? bySource(data.flatMap(d => d.list)) : []), counted, pct(counted, total), perBranch(counted, data.reduce((n, d) => n + d.branches, 0)), '', '', ''],
+                        heat: 3 + src.length };
+                }
+                const supNames = realNames(window.supervisors || [], 'manager');
+                const opsNames = realNames(window.opsManagers || [], 'ops');
+                // نسبة كل سبب من شكاوى كل شخص (أعلى 8 أسباب)
+                const mainReasons = reasons.slice(0, 8).map(x => x[0]);
+                const reasonShare = (field, label, names) => ({ title: `نسب أسباب الشكاوى لدى ${label}`, sheet: `أسباب - ${label}`,
+                    head: [label, 'عدد الشكاوى', ...mainReasons],
+                    rows: names.map(name => { const list = rows.filter(r => norm(r[field]) === norm(name));
+                        return [name, list.length, ...mainReasons.map(x => pct(list.filter(r => r.reasons.includes(x)).length, list.length))]; }),
+                    total: ['كل الشكاوى', total, ...mainReasons.map(x => pct(rows.filter(r => r.reasons.includes(x)).length, total))], heat: null });
+                s.compare = [compare('manager', 'المشرفين', supNames), compare('ops', 'مديري التشغيل', opsNames),
+                    { title: 'توزيع شكاوى كل مدير تشغيل على المشرفين', sheet: 'المدير والمشرف',
+                      head: ['مدير التشغيل', 'المشرف', 'عدد الشكاوى', 'النسبة من شكاوى المدير', 'النسبة من الإجمالي'],
+                      rows: opsNames.flatMap(o => { const list = rows.filter(r => norm(r.ops) === norm(o));
+                          return group(list, r => r.manager).map(([m, l]) => [o, m, l.length, pct(l.length, list.length), pct(l.length, total)]); }),
+                      total: null, heat: 2 },
+                    reasonShare('manager', 'المشرفين', supNames), reasonShare('ops', 'مديري التشغيل', opsNames)];
+
+                s.details = [{ title: 'تفاصيل الشكاوى', sheet: 'التفاصيل',
+                    head: ['م', 'التاريخ', 'المصدر', 'المطعم', 'المشرف', 'مدير التشغيل', 'رقم الطلب / الهاتف', 'التصنيف', 'التفاصيل'],
+                    rows: [...rows].sort((a, b) => String(a.date).localeCompare(String(b.date))).map((r, i) => [i + 1, r.date, r.source, r.branch, r.manager, r.ops, String(r.ref), r.reasons.join('، '), r.details]),
+                    total: null, heat: null }];
+                return s;
+            }
+
+            function kpis(rows) {
+                const days = new Set(rows.map(r => r.date)).size;
+                return [['إجمالي الشكاوى', rows.length], ['متوسط اليوم', days ? (rows.length / days).toFixed(1) : 0],
+                    ['مطاعم بها شكاوى', new Set(rows.map(r => r.branch)).size], ['أكثر مطعم', top(rows, r => r.branch)],
+                    ['أكثر مشرف', top(rows, r => r.manager)], ['أكثر سبب', top(rows, r => r.reasons)]];
+            }
+
+            // التقرير الكامل في PDF بدون التفاصيل الطويلة؛ التفاصيل لها نوع مستقل
+            // المقارنة تحتاج كل المشرفين حتى لو اختير مشرف واحد للتقرير
+            function sectionsFor(report) {
+                const sections = buildSections(report.rows, report.unified);
+                sections.compare = buildSections(report.allRows || report.rows, report.unified).compare;
+                if (report.manager) sections.compare.forEach(sec => { if (!sec.title.endsWith(' (كل المشرفين)')) sec.title += ' (كل المشرفين)'; });
+                return sections;
+            }
+
+            function pick(sections, type, forExcel) {
+                if (type !== 'full') return sections[type];
+                return [...sections.summary, ...sections.compare, ...sections.supervisors, ...sections.branches, ...sections.reasons, ...sections.time, ...(forExcel ? sections.details : [])];
+            }
+
+            // ---------- العرض ----------
+            function renderInto(container, report) {
+                if (!report.rows.length) { container.innerHTML = '<div class="bg-white p-6 rounded-lg text-slate-500 text-sm">لا توجد شكاوى في الفترة المحددة.</div>'; return; }
+                const sections = pick(sectionsFor(report), report.type, false);
+                const colors = ['#991b1b', '#1e3a8a', '#047857', '#b45309', '#6d28d9', '#0f766e'];
+                const cards = kpis(report.rows).map(([label, value], i) => `<div style="flex:1;min-width:150px;border-radius:8px;padding:7px;text-align:center;color:#fff;background:${colors[i]}"><div style="font-size:9px">${label}</div><div style="font-size:13px;font-weight:900;line-height:1.6">${esc(value)}</div></div>`).join('');
+                const header = getHeaderHTML(esc(report.title), `الفترة من <b>${esc(report.from)}</b> إلى <b>${esc(report.to)}</b> | المشرف: <b>${esc(report.manager || 'كل المشرفين')}</b>`);
+                const kpiHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0">${cards}</div>`;
+                const PAGE_ROWS = 24;
+                const pages = [];
+                let current = null;
+                sections.forEach(sec => {
+                    const max = sec.heat === null ? 0 : Math.max(1, ...sec.rows.map(r => Number(r[sec.heat]) || 0));
+                    let html = `<h3 style="font-weight:800;font-size:12px;color:#991b1b;margin:10px 0 3px">${esc(sec.title)}</h3><table class="pdf-table"><thead><tr>${sec.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>`;
+                    sec.rows.forEach((row, ri) => {
+                        html += `<tr style="background:${ri % 2 ? '#f1f5f9' : '#fff'}">${row.map((v, ci) => {
+                            const heat = ci === sec.heat && v ? `background:rgba(220,38,38,${(0.12 + 0.5 * v / max).toFixed(2)});font-weight:900;` : '';
+                            return `<td style="${heat}">${esc(v)}</td>`; }).join('')}</tr>`;
+                    });
+                    if (sec.total) html += `<tr style="background:#fde68a;font-weight:900">${sec.total.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`;
+                    html += '</tbody></table>';
+                    // الجدول الصغير يشارك الصفحة مع غيره، والكبير يأخذ صفحاته الخاصة
+                    const size = sec.rows.length + (sec.total ? 1 : 0) + 3;
+                    const limit = PAGE_ROWS - (pages.length <= 1 ? 3 : 0);
+                    if (size > PAGE_ROWS) { pages.push({ html, used: size, long: true }); current = null; }
+                    else if (current && current.used + size <= limit) { current.html += html; current.used += size; }
+                    else { current = { html, used: size, long: false }; pages.push(current); }
+                });
+                container.innerHTML = pages.map((page, i) => `<div class="pdf-page-landscape shadow-xl"${page.long ? '' : ' data-keep-together="true"'}>${header}${i === 0 ? kpiHtml : ''}${page.html}</div>`).join('');
+            }
+
+            // ---------- Excel ----------
+            async function exportExcel(report, button) {
+                if (!report || !report.rows.length) return alert('لا توجد بيانات للتصدير.');
+                const label = button.innerHTML; button.disabled = true; button.textContent = 'جارٍ التجهيز...';
+                try {
+                    const ExcelJS = await ensureExcelJSLoaded();
+                    const wb = new ExcelJS.Workbook();
+                    wb.creator = 'شركة نايف للأغذية'; wb.created = new Date();
+                    const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+                    const border = { style: 'thin', color: { argb: 'FF94A3B8' } };
+                    const paint = (cell, bg, color = 'FF0F172A', bold = false, size = 10) => {
+                        cell.fill = fill(bg); cell.font = { name: 'Arial', size, bold, color: { argb: color } };
+                        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+                        cell.border = { top: border, bottom: border, left: border, right: border };
+                    };
+                    const sections = [{ sheet: 'المؤشرات', title: 'المؤشرات الرئيسية', head: ['المؤشر', 'القيمة'], rows: kpis(report.rows), total: null, heat: null },
+                        ...pick(sectionsFor(report), report.type, true)];
+                    sections.forEach(sec => {
+                        const ws = wb.addWorksheet(sec.sheet, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 4 }],
+                            pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '4:4' } });
+                        const n = sec.head.length;
+                        [[`شركة نايف للأغذية | ${report.title}`, 'FF991B1B', 'FFFFFFFF', 15, 30],
+                         [`الفترة من ${report.from} إلى ${report.to} | المشرف: ${report.manager || 'كل المشرفين'}`, 'FFFEF3C7', 'FF7F1D1D', 11, 22],
+                         [sec.title, 'FFEFF6FF', 'FF1E3A8A', 12, 22]].forEach(([text, bg, color, size, height], i) => {
+                            ws.mergeCells(i + 1, 1, i + 1, n); const cell = ws.getCell(i + 1, 1); cell.value = text; paint(cell, bg, color, true, size); ws.getRow(i + 1).height = height;
+                        });
+                        sec.head.forEach((h, c) => { const cell = ws.getCell(4, c + 1); cell.value = h; paint(cell, 'FF1E3A8A', 'FFFFFFFF', true, 11); });
+                        ws.getRow(4).height = 24;
+                        const max = sec.heat === null ? 0 : Math.max(1, ...sec.rows.map(r => Number(r[sec.heat]) || 0));
+                        const all = sec.total ? [...sec.rows, sec.total] : sec.rows;
+                        all.forEach((row, ri) => {
+                            const isTotal = sec.total && ri === all.length - 1;
+                            row.forEach((v, c) => {
+                                const cell = ws.getCell(5 + ri, c + 1);
+                                // النسب تُكتب كأرقام حقيقية حتى يمكن فرزها وحسابها
+                                if (typeof v === 'string' && /^\d+(\.\d+)?%$/.test(v)) { cell.value = parseFloat(v) / 100; cell.numFmt = '0.0%'; } else cell.value = v;
+                                let bg = isTotal ? 'FFFDE68A' : (ri % 2 ? 'FFF1F5F9' : 'FFFFFFFF');
+                                if (!isTotal && c === sec.heat && Number(v)) { const ratio = v / max; bg = ratio > 0.66 ? 'FFF87171' : (ratio > 0.33 ? 'FFFCA5A5' : 'FFFEE2E2'); }
+                                paint(cell, bg, 'FF0F172A', isTotal || c === sec.heat);
+                            });
+                        });
+                        sec.head.forEach((h, c) => {
+                            const longest = Math.max(String(h).length, ...all.map(r => String(r[c] ?? '').length));
+                            ws.getColumn(c + 1).width = Math.max(n < 3 ? 30 : 9, Math.min(55, Math.ceil(longest * 1.15) + 3));
+                        });
+                        if (sec.rows.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + sec.rows.length, column: n } };
+                    });
+                    const url = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+                    const a = document.createElement('a'); a.href = url; a.download = `${report.file}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1500);
+                } catch (err) { console.error(err); alert('تعذر تصدير ملف Excel: ' + (err.message || err)); }
+                finally { button.disabled = false; button.innerHTML = label; }
+            }
+
+            function exportPdf(container, report) {
+                if (!report || !report.rows.length) return alert('لا توجد بيانات للتصدير.');
+                savePdfFromReportElements(Array.from(container.querySelectorAll('.pdf-page-landscape')), `${report.file}.pdf`, report.title);
+            }
+
+            // ---------- الواجهة ----------
+            const TYPES = [['full', 'التقرير الكامل'], ['summary', 'الملخص التنفيذي'], ['compare', 'مقارنة المشرفين ومديري التشغيل'], ['supervisors', 'أداء المشرفين'], ['branches', 'ترتيب المطاعم'],
+                ['reasons', 'أسباب الشكاوى'], ['time', 'الحركة اليومية وساعات الذروة'], ['details', 'تفاصيل الشكاوى']];
+            const typeOptions = TYPES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+            const field = 'border border-slate-300 rounded-lg p-2 text-sm bg-slate-50';
+            const buttons = p => `<button type="button" id="${p}_pdf" class="bg-blue-800 hover:bg-blue-900 text-white font-bold px-4 py-2 rounded-lg text-sm shadow"><i class="fa-solid fa-file-pdf ml-1"></i> تصدير PDF</button>
+                <button type="button" id="${p}_xlsx" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-4 py-2 rounded-lg text-sm shadow"><i class="fa-solid fa-file-excel ml-1"></i> تصدير Excel</button>`;
+            const el = id => document.getElementById(id);
+
+            // 2) التبويب المستقل: كل الشكاوى
+            el('btn-talabat').insertAdjacentHTML('afterend', `<button onclick="showTab('unified')" id="btn-unified" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-layer-group ml-1"></i> التقرير الموحد</button>`);
+            const now = localDateString(new Date());
+            el('tab-talabat').insertAdjacentHTML('afterend', `<section id="tab-unified" class="hidden space-y-4">
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                    <h2 class="text-base font-extrabold text-slate-800">التقرير الموحد لكل الشكاوى (نايف + كيتا + طلبات)</h2>
+                    <div class="flex flex-wrap items-end gap-3">
+                        <label class="text-xs font-bold text-slate-600">من تاريخ<br><input type="date" id="un_from" class="${field}" value="${now.slice(0, 8)}01"></label>
+                        <label class="text-xs font-bold text-slate-600">إلى تاريخ<br><input type="date" id="un_to" class="${field}" value="${now}"></label>
+                        <label class="text-xs font-bold text-slate-600">المشرف<br><select id="un_manager" class="${field}"><option value="">كل المشرفين</option></select></label>
+                        <label class="text-xs font-bold text-slate-600">نوع التقرير<br><select id="un_type" class="${field}">${typeOptions}</select></label>
+                        <button type="button" id="un_show" class="bg-slate-800 text-white font-bold px-5 py-2 rounded-lg text-sm shadow">عرض التقرير</button>${buttons('un')}
+                    </div>
+                    <label class="text-xs text-slate-700 flex items-center gap-2"><input type="checkbox" id="un_manual" checked> تضمين شكاوى طلبات وكيتا المسجلة يدوياً (ألغِ التحديد إذا كانت مكررة في ملفات Excel)</label>
+                    <div id="un_status" class="text-xs text-slate-500">اختر الفترة ثم اضغط «عرض التقرير».</div>
+                </div>
+                <div class="bg-slate-300 p-4 rounded-xl overflow-x-auto"><div id="un_box"></div></div></section>`);
+
+            let unifiedReport = null, request = 0;
+            const invalidate = () => { request++; unifiedReport = null; el('un_box').innerHTML = ''; el('un_status').textContent = 'اضغط «عرض التقرير» لتحديث النتيجة.'; };
+            ['un_from', 'un_to', 'un_manager', 'un_type', 'un_manual'].forEach(id => el(id).onchange = invalidate);
+            el('un_manager').onfocus = () => {
+                const current = el('un_manager').value;
+                el('un_manager').innerHTML = '<option value="">كل المشرفين</option>' + (window.supervisors || []).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+                el('un_manager').value = current;
+            };
+            el('un_show').onclick = async () => {
+                let from = el('un_from').value, to = el('un_to').value;
+                if (!from || !to) return alert('حدد تاريخ البداية والنهاية.');
+                if (from > to) [from, to] = [to, from];
+                invalidate(); const mine = request;
+                const button = el('un_show'); button.disabled = true; el('un_status').textContent = 'جارٍ جمع الشكاوى...';
+                try {
+                    if (!window.fetchTalabatRangeCloud) throw new Error('الاتصال بقاعدة البيانات لم يجهز بعد.');
+                    const talabat = await window.fetchTalabatRangeCloud(from, to);
+      const keeta = await window.fetchKeetaRangeCloud(from, to);
+                    if (mine !== request) return; // تغيرت الفلاتر أثناء التحميل
+                    const manager = el('un_manager').value, type = el('un_type').value;
+                    const naif = (window.complaints || []).filter(c => (c.date || '') >= from && (c.date || '') <= to)
+                        .filter(c => el('un_manual').checked || (c.source !== 'طلبات' && c.source !== 'كيتا')).map(fromNaif);
+                    const allRows = [...naif, ...talabat.map(fromTalabat), ...keeta.map(fromKeeta)];
+                    const rows = allRows.filter(r => !manager || norm(r.manager) === norm(manager));
+                    unifiedReport = { rows, allRows, type, from, to, manager, unified: true,
+                        title: `التقرير الموحد - ${TYPES.find(t => t[0] === type)[1]}`, file: `التقرير_الموحد_${from}_${to}` };
+                    renderInto(el('un_box'), unifiedReport);
+                    el('un_status').textContent = `إجمالي ${rows.length} شكوى.`;
+                } catch (err) {
+                    console.error(err);
+                    el('un_status').textContent = 'تعذر إنشاء التقرير، ولم يُعرض تقرير ناقص: ' + (err.code === 'resource-exhausted' ? 'انتهت حصة Firebase اليومية.' : (err.message || err.code));
+                } finally { button.disabled = false; }
+            };
+            el('un_pdf').onclick = () => exportPdf(el('un_box'), unifiedReport);
+            el('un_xlsx').onclick = e => exportExcel(unifiedReport, e.currentTarget);
+        
+  // 3) صفحة شكاوى كيتا (استيراد Excel + جدول + تقارير)
+  // تصنيف نص المراجعة بالكلمات المفتاحية؛ أضف كلمات جديدة هنا
+  const KEETA_CATS = [['الطعام بارد', /بارد/], ['الطعم / الجودة', /طعم|سيئ|سيء|جود[ةه]|ني[ءئ]|محروق|ناشف|قديم|زفر/],
+    ['غير مطابق للطلب', /غير مطابق|مختلف|غلط|خط[أا]/], ['نقص في الطلب', /بدون|ناقص|نقص|ما ?في|لم يصل/],
+    ['الكمية / الحجم', /قليل|صغير|كمي[ةه]|حجم/], ['التأخير', /ت[أا]خ|متا?خر|بطي/], ['التغليف', /تغليف|مفتوح|مكسور|مسكوب/]];
+  const classify = text => { const found = KEETA_CATS.filter(c => c[1].test(text)).map(c => c[0]); return found.length ? found : ['أخرى / بدون تعليق']; };
+  // معرّف المتجر في كيتا: [المطعم، مدير المنطقة، مدير التشغيل]
+  const KEETA_STORES = {"868235095":["اسواق القرين","محمد مرتضى","طارق بيومي"],"868263997":["الجابرية بنت الديك","طارق حمدي","هاني عبدالله"],"868248106":["الجابرية تكا و فرايد","طارق حمدي","هاني عبدالله"],"868240088":["الجهراء - ليالي الشرق","",""],"868238097":["الجهراء - مجمع مكة","وليد صبري","طارق بيومي"],"868317952":["الجهراء الزويخ","",""],"868358060":["الجهراء الصناعية","ثروت المرجاوي","طارق بيومي"],"868264002":["الخيران أويا","عماد عبدالحميد","هاني عبدالله"],"868370039":["الخيول","محمد حجازي","هاني عبدالله"],"868230067":["الدسمة وبنيد القار","محمد انور","هاني عبدالله"],"868236070":["الرقة","محمد حجازي","هاني عبدالله"],"868222073":["الرقعي","ثروت المرجاوي","طارق بيومي"],"868237106":["الري","",""],"868237108":["السندباد","طارق حمدي","هاني عبدالله"],"868233084":["الشرق","محمد انور","هاني عبدالله"],"868266996":["الشويخ واره","ثروت المرجاوي","طارق بيومي"],"868232075":["الصليبية","مختار محمود","طارق بيومي"],"868341066":["الضباعية","عماد عبدالحميد","هاني عبدالله"],"868265993":["العارضية الحرفية","ثروت المرجاوي","طارق بيومي"],"868265994":["الفحاحيل","عماد عبدالحميد","هاني عبدالله"],"868244084":["الفروانية","مختار محمود","طارق بيومي"],"868233085":["الفروانية فرع 2","",""],"868228074":["الفنطاس","محمد انور","هاني عبدالله"],"868263998":["الفيحاء","وليد صبري","طارق بيومي"],"868262975":["القادسية","وليد صبري","طارق بيومي"],"868246085":["المنقف","عماد عبدالحميد","هاني عبدالله"],"868244085":["النافورة","طارق حمدي","هاني عبدالله"],"868263999":["أبوحليفة","محمد حجازي","هاني عبدالله"],"868264000":["جمعية الزهراء التعاونية","وليد صبري","طارق بيومي"],"868264001":["جمعية الشهداء","وليد صبري","طارق بيومي"],"868242078":["جمعية الصليبية","مختار محمود","طارق بيومي"],"868243086":["جمعية العدان والقصور","محمد مرتضى","طارق بيومي"],"868265995":["جمعية القيروان","مختار محمود","طارق بيومي"],"868349050":["جمعية الوفرة","محمد حجازي","هاني عبدالله"],"868232074":["جمعية أبو فطيرة","عماد عبدالحميد","هاني عبدالله"],"868242077":["جمعية مدينة جابر الأحمد","ثروت المرجاوي","طارق بيومي"],"868227092":["حولي الترفيهي","وليد صبري","طارق بيومي"],"868250078":["خيطان العصيمي","محمد مرتضى","طارق بيومي"],"868389937":["خيطان شارع المطار","",""],"868248104":["سلوى","محمد انور","هاني عبدالله"],"868248105":["سوق الجليب","مختار محمود","طارق بيومي"],"868237109":["سيد ياسين","طارق حمدي","هاني عبدالله"],"868249069":["شارع البحرين","طارق حمدي","هاني عبدالله"],"868262977":["شرق الاحمدي","محمد حجازي","هاني عبدالله"],"868250079":["صباح السالم","محمد انور","هاني عبدالله"],"868242079":["صباح السالم - العرين","محمد انور","هاني عبدالله"],"868249066":["غرب أبو فطيرة الحرفية","محمد مرتضى","طارق بيومي"],"868346093":["كبد","",""],"868358983":["مدينة سعد العبد الله","",""],"868226124":["مدينة صباح الاحمد","محمد حجازي","هاني عبدالله"],"868249068":["مشرف","محمد انور","هاني عبدالله"],"868227093":["نادي الصليبخات","ثروت المرجاوي","طارق بيومي"],"868370045":["نادي النصر","",""],"868234101":["هدية","محمد حجازي","هاني عبدالله"]};
+  function keetaStore(row) {
+    const custom = (window.talabatRestaurantMappings || []).find(m => m.externalName === 'كيتا ' + row.storeId);
+    const s = KEETA_STORES[row.storeId] || (custom && [custom.branchName, custom.manager, custom.ops]);
+    if (!s) return null;
+    const b = findTalabatMasterBranch(s[0]);
+    return canonical(s[0], s[1] || b?.manager, s[2] || b?.ops);
+  }
+  function fromKeeta(row) {
+    const c = keetaStore(row) || (row.externalRestaurant ? fromTalabat(row) : { branch: 'غير مربوط (' + row.storeId + ')', manager: UNKNOWN, ops: UNKNOWN });
+    return { branch: c.branch, manager: c.manager, ops: c.ops, date: row.date, source: 'كيتا (Excel)', hour: null,
+      reasons: classify(String(row.review || '')), ref: row.storeId || row.orderNo || '', details: row.review || '' };
+  }
+  let keetaRows = [], keetaRequest = 0;
+  el('btn-talabat').insertAdjacentHTML('afterend', `<button onclick="showTab('keeta');loadKeeta()" id="btn-keeta" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-motorcycle ml-1"></i> شكاوى كيتا</button>`);
+  const today = localDateString(new Date());
+  el('tab-talabat').insertAdjacentHTML('afterend', `<section id="tab-keeta" class="hidden space-y-4">
+    <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+      <h2 class="text-base font-extrabold text-slate-800">شكاوى كيتا</h2>
+      <label class="inline-block bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg text-sm cursor-pointer">رفع ملف Excel<input type="file" id="kt_file" accept=".xlsx,.xls,.csv" class="hidden"></label>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="kt_preset" class="${field}"><option value="currentMonth">الشهر الحالي</option><option value="yesterday">أمس</option><option value="today">اليوم</option><option value="last7">آخر 7 أيام</option><option value="previousMonth">الشهر السابق</option><option value="custom">فترة مخصصة</option></select>
+        <input type="date" id="kt_from" class="${field}" value="${today.slice(0, 8)}01"><input type="date" id="kt_to" class="${field}" value="${today}">
+        <select id="kt_manager" class="${field}"><option value="">كل المشرفين</option></select>
+      </div>
+      <div id="kt_status" class="text-xs text-slate-600"></div><div id="kt_unmapped" class="space-y-1"></div>
+    </div>
+    <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 overflow-auto max-h-[500px]">
+      <table class="w-full min-w-[900px] text-xs text-right"><thead class="bg-slate-700 text-white sticky top-0"><tr>${['م','تاريخ التقييم','معرّف المتجر','المطعم','المشرف','مدير التشغيل','التقييم الأصلي','التصنيف',''].map(h => `<th class="p-2">${h}</th>`).join('')}</tr></thead><tbody id="kt_body"></tbody></table>
+    </div>
+    </section>`);
+
+  function renderKeeta() {
+    const all = keetaRows.map(row => ({ row, c: fromKeeta(row) })).sort((a, b) => String(b.row.date).localeCompare(String(a.row.date)));
+    const names = Array.from(new Set(all.map(x => x.c.manager)));
+    const previous = el('kt_manager').value;
+    el('kt_manager').innerHTML = '<option value="">كل المشرفين</option>' + names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    const manager = el('kt_manager').value = names.includes(previous) ? previous : '';
+    const shown = all.filter(x => !manager || x.c.manager === manager);
+    el('kt_body').innerHTML = shown.map(({ row, c }, i) => `<tr class="border-b ${i % 2 ? 'bg-slate-50' : ''}">${[i + 1, row.date, row.storeId || '', c.branch, c.manager, c.ops, row.review, c.reasons.join('، ')].map(v => `<td class="p-2">${esc(v)}</td>`).join('')}<td class="p-2">${currentUserLevel === 1 ? `<button data-del="${esc(row.id)}" class="text-red-600 font-bold">حذف</button>` : ''}</td></tr>`).join('')
+      || '<tr><td colspan="9" class="p-5 text-center text-slate-400">لا توجد شكاوى في الفترة المحددة.</td></tr>';
+    const unmapped = Array.from(new Set(keetaRows.filter(r => r.storeId && !keetaStore(r)).map(r => r.storeId)));
+    const options = (window.branches || []).map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('');
+    el('kt_unmapped').innerHTML = unmapped.length ? `<div class="text-xs font-bold text-amber-700">معرّفات متاجر جديدة تحتاج ربط:</div>` + unmapped.map(n => `<div class="flex gap-2 items-center text-xs"><span>${esc(n)}</span>${currentUserLevel === 1 ? `<select data-map="${esc(n)}" class="${field}"><option value="">اختر الفرع</option>${options}</select>` : ''}</div>`).join('') : '';
+    el('kt_status').textContent = `إجمالي ${shown.length} شكوى من ${el('kt_from').value} إلى ${el('kt_to').value}.`;
+  }
+  window.loadKeeta = async function () {
+    const mine = ++keetaRequest;
+    el('kt_status').textContent = 'جارٍ التحميل...';
+    try {
+      const rows = await window.fetchKeetaRangeCloud(el('kt_from').value, el('kt_to').value);
+      if (mine !== keetaRequest) return;
+      keetaRows = rows; renderKeeta();
+    } catch (err) {
+      if (mine !== keetaRequest) return;
+      keetaRows = []; el('kt_body').innerHTML = '';
+      el('kt_status').textContent = err.code === 'permission-denied' ? 'لا توجد صلاحية: أضف قاعدة للمجموعة keeta_complaints في Firestore.' : 'تعذر التحميل: ' + err.message;
+    }
+  };
+  el('kt_preset').onchange = () => { const p = el('kt_preset').value; if (p === 'custom') return; const r = getPresetDateRange(p); el('kt_from').value = r.from; el('kt_to').value = r.to; loadKeeta(); };
+  el('kt_from').onchange = el('kt_to').onchange = () => { el('kt_preset').value = 'custom'; loadKeeta(); };
+  el('kt_manager').onchange = renderKeeta;
+  el('kt_unmapped').onchange = e => {
+    const name = e.target.dataset.map, branch = findTalabatMasterBranch(e.target.value);
+    if (!name || !branch) return;
+    window.talabatRestaurantMappings.push({ externalName: 'كيتا ' + name, branchName: branch.name, manager: branch.manager, ops: branch.ops });
+    localStorage.setItem('naif_talabat_mappings', JSON.stringify(window.talabatRestaurantMappings));
+    window.queueSettingsCloudSave(); renderKeeta();
+  };
+  el('kt_body').onclick = e => {
+    const id = e.target.dataset.del;
+    if (!id) return;
+    window.verifyPassword(async () => {
+      if (!confirm('حذف هذه الشكوى؟')) return;
+      try { await window.deleteKeetaCloud(id); keetaRows = keetaRows.filter(r => r.id !== id); renderKeeta(); }
+      catch (err) { alert('تعذر الحذف: ' + err.message); }
+    });
+  };
+  el('kt_file').onchange = async () => {
+    const file = el('kt_file').files[0];
+    if (!file) return;
+    try {
+      const book = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const matrix = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, raw: true, defval: '' });
+      const key = v => norm(v).replace(/\s/g, '');
+      const wanted = ['معرف المتجر', 'تاريخ التقييم', 'التقييم الأصلي'].map(key);
+      const head = matrix.findIndex(r => wanted.every(w => r.map(key).includes(w)));
+      if (head < 0) throw new Error('لم يتم العثور على الأعمدة: معرّف المتجر، تاريخ التقييم، التقييم الأصلي.');
+      const names = matrix[head].map(key);
+      const cols = wanted.map(w => names.indexOf(w));
+      // أعمدة تُستخدم فقط للتمييز بين التقييمات المتشابهة، ولا تُحفظ
+      const extra = ['اسم العميل', 'تفاصيل الطلب'].map(w => names.indexOf(key(w)));
+      const records = new Map(), seen = new Map(); let skipped = 0;
+      matrix.slice(head + 1).forEach(line => {
+        const [store, time, review] = cols.map(c => line[c]);
+        const storeId = String(store).trim(), when = parseTalabatDeliveredAt(time), text = String(review).trim();
+        if (!storeId && !time && !text) return;
+        if (!storeId || !when) { skipped++; return; }
+        const sign = [storeId, when.date, text, ...extra.map(c => String(line[c] ?? '').trim())].join('|');
+        const n = (seen.get(sign) || 0) + 1; seen.set(sign, n);
+        const id = talabatHash(sign + '|' + n).replace('talabat_', 'keeta_');
+        records.set(id, { id, source: 'كيتا', date: when.date, storeId, review: text, importFile: file.name });
+      });
+      const list = Array.from(records.values());
+      if (!list.length) throw new Error('الملف لا يحتوي على شكاوى صالحة.');
+      if (!confirm(`حفظ ${list.length} شكوى من الملف (${file.name})؟`)) return;
+      el('kt_status').textContent = 'جارٍ الحفظ...';
+      await window.saveKeetaCloud(list);
+      const dates = list.map(r => r.date).sort();
+      el('kt_preset').value = 'custom'; el('kt_from').value = dates[0]; el('kt_to').value = dates[dates.length - 1];
+      await loadKeeta();
+      alert(`تم حفظ ${list.length} شكوى. صفوف غير صالحة: ${skipped}`);
+    } catch (err) {
+      console.error(err);
+      alert('تعذر استيراد الملف: ' + (err.code === 'permission-denied' ? 'أضف قاعدة للمجموعة keeta_complaints في Firestore.' : err.message));
+    } finally { el('kt_file').value = ''; }
+  };
+
+  // 4) صفحتان مستقلتان لتقارير طلبات وكيتا
+  function reportsPage(key, name, after, load) {
+    const p = key + '_';
+    el(after).insertAdjacentHTML('afterend', `<button id="btn-${key}" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-chart-column ml-1"></i> تقارير ${name}</button>`);
+    el('tab-unified').insertAdjacentHTML('beforebegin', `<section id="tab-${key}" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+        <h2 class="text-base font-extrabold text-slate-800">تقارير شكاوى ${name}</h2>
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="text-xs font-bold text-slate-600">نوع التقرير<br><select id="${p}type" class="${field}">${typeOptions}</select></label>
+          <label class="text-xs font-bold text-slate-600">الفترة<br><select id="${p}preset" class="${field}"><option value="currentMonth">الشهر الحالي</option><option value="yesterday">أمس</option><option value="today">اليوم</option><option value="last7">آخر 7 أيام</option><option value="previousMonth">الشهر السابق</option><option value="custom">فترة مخصصة</option></select></label>
+          <label class="text-xs font-bold text-slate-600">من<br><input type="date" id="${p}from" class="${field}"></label>
+          <label class="text-xs font-bold text-slate-600">إلى<br><input type="date" id="${p}to" class="${field}"></label>
+          <label class="text-xs font-bold text-slate-600">المشرف<br><select id="${p}manager" class="${field}"><option value="">كل المشرفين</option></select></label>
+          ${buttons(key)}
+        </div><div id="${p}status" class="text-xs text-slate-600"></div>
+      </div>
+      <div class="bg-slate-300 p-4 rounded-xl overflow-auto"><div id="${p}box"></div></div></section>`);
+    let all = [], report = null, request = 0;
+    el(p + 'from').value = today.slice(0, 8) + '01'; el(p + 'to').value = today;
+    function render() {
+      const names = Array.from(new Set(all.map(r => r.manager)));
+      const previous = el(p + 'manager').value;
+      el(p + 'manager').innerHTML = '<option value="">كل المشرفين</option>' + names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+      const manager = el(p + 'manager').value = names.includes(previous) ? previous : '';
+      const rows = all.filter(r => !manager || r.manager === manager), type = el(p + 'type').value;
+      const from = el(p + 'from').value, to = el(p + 'to').value, label = TYPES.find(t => t[0] === type)[1];
+      report = { rows, allRows: all, type, from, to, manager, unified: false, title: `شكاوى ${name} - ${label}`, file: `${name}_${label}_${from}_${to}` };
+      renderInto(el(p + 'box'), report);
+      el(p + 'status').textContent = `إجمالي ${rows.length} شكوى.`;
+    }
+    async function refresh() {
+      const mine = ++request;
+      report = null; el(p + 'box').innerHTML = ''; el(p + 'status').textContent = 'جارٍ التحميل...';
+      try {
+        const rows = await load(el(p + 'from').value, el(p + 'to').value);
+        if (mine !== request) return;
+        all = rows; render();
+      } catch (err) { if (mine === request) el(p + 'status').textContent = 'تعذر تحميل التقرير: ' + (err.message || err.code); }
+    }
+    el('btn-' + key).onclick = () => { showTab(key); refresh(); };
+    el(p + 'preset').onchange = () => { const v = el(p + 'preset').value; if (v === 'custom') return; const r = getPresetDateRange(v); el(p + 'from').value = r.from; el(p + 'to').value = r.to; refresh(); };
+    el(p + 'from').onchange = el(p + 'to').onchange = () => { el(p + 'preset').value = 'custom'; refresh(); };
+    el(p + 'type').onchange = el(p + 'manager').onchange = () => { if (report) render(); };
+    el(key + '_pdf').onclick = () => exportPdf(el(p + 'box'), report);
+    el(key + '_xlsx').onclick = e => exportExcel(report, e.currentTarget);
+  }
+  reportsPage('treports', 'طلبات', 'btn-keeta', async (f, t) => (await window.fetchTalabatRangeCloud(f, t)).map(fromTalabat));
+  reportsPage('kreports', 'كيتا', 'btn-treports', async (f, t) => (await window.fetchKeetaRangeCloud(f, t)).map(fromKeeta));
+
+  // 5) أزرار الفترات بدل القائمة المنسدلة
+  ['kt', 'treports', 'kreports'].forEach(p => {
+    const select = el(p + '_preset');
+    const box = document.createElement('div');
+    box.className = 'flex flex-wrap gap-2';
+    const items = [['yesterday', 'شكاوى أمس'], ['today', 'شكاوى اليوم'], ['last7', 'آخر 7 أيام'], ['currentMonth', 'الشهر الحالي'], ['previousMonth', 'الشهر السابق'], ['custom', 'فترة مخصصة']];
+    box.innerHTML = items.map(([v, t]) => `<button type="button" class="period-preset-btn" data-period-key="${v}">${t}</button>`).join('');
+    const sync = () => box.querySelectorAll('button').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-period-key') === select.value));
+    box.onclick = e => {
+      const key = e.target.getAttribute('data-period-key');
+      if (!key) return;
+      select.value = key; sync();
+      if (key === 'custom') el(p + '_from').focus(); else select.onchange();
+    };
+    const anchor = select.closest('label') || select;
+    anchor.style.display = 'none';
+    anchor.parentElement.prepend(box);
+    box.style.width = '100%';
+    el(p + '_from').addEventListener('change', sync);
+    el(p + '_to').addEventListener('change', sync);
+    if (p === 'kt') { const load = window.loadKeeta; window.loadKeeta = async () => { sync(); return load(); }; }
+    sync();
+  });
+})();
 </script>
 </body>
 </html>
