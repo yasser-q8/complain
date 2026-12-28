@@ -4706,6 +4706,79 @@ window.applyTalabatPeriodPreset = function(preset) {
     e.preventDefault(); e.stopImmediatePropagation();
     openReportsLock(button);
   }, true);
+  // 7) تصدير Excel / PDF لجداول الصفحات (طلبات، كيتا، التقارير الأصلية)
+  function readTable(table) {
+    const head = Array.from(table.querySelectorAll('thead tr:last-child th'));
+    const body = Array.from(table.querySelectorAll('tbody tr, tfoot tr')).map(tr => Array.from(tr.children)).filter(c => c.length === head.length);
+    const keep = head.map((h, i) => i).filter(i => head[i].textContent.trim() && !head[i].hasAttribute('data-talabat-delete-cell') && !body.some(r => r[i].querySelector('input,button')));
+    const text = c => c.textContent.trim().replace(/\s+/g, ' ');
+    return { head: keep.map(i => text(head[i])), rows: body.map(r => keep.map(i => text(r[i]))) };
+  }
+  function pageTables(rootId) {
+    return Array.from(el(rootId).querySelectorAll('table')).map((t, i) => {
+      const near = t.closest('div')?.parentElement?.querySelector('h2,h3,h4');
+      return { ...readTable(t), title: near ? near.textContent.trim() : `جدول ${i + 1}` };
+    }).filter(t => t.head.length && t.rows.length);
+  }
+  async function tablesExcel(tables, title, button) {
+    const label = button.innerHTML; button.disabled = true; button.textContent = 'جارٍ التجهيز...';
+    try {
+      const ExcelJS = await ensureExcelJSLoaded(), wb = new ExcelJS.Workbook();
+      const side = { style: 'thin', color: { argb: 'FF94A3B8' } };
+      const paint = (cell, bg, color, bold, size) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { name: 'Arial', size: size || 10, bold, color: { argb: color || 'FF0F172A' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = { top: side, bottom: side, left: side, right: side };
+      };
+      tables.forEach((t, ti) => {
+        const ws = wb.addWorksheet(`${ti + 1}-${t.title}`.replace(/[\\/*?:\[\]]/g, ' ').slice(0, 31), { views: [{ rightToLeft: true, state: 'frozen', ySplit: 2 }],
+          pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+        ws.mergeCells(1, 1, 1, Math.max(1, t.head.length));
+        ws.getCell(1, 1).value = `شركة نايف للأغذية | ${title}`; paint(ws.getCell(1, 1), 'FF991B1B', 'FFFFFFFF', true, 14); ws.getRow(1).height = 30;
+        t.head.forEach((h, c) => { const cell = ws.getCell(2, c + 1); cell.value = h; paint(cell, 'FF1E3A8A', 'FFFFFFFF', true, 11);
+          ws.getColumn(c + 1).width = Math.max(9, Math.min(55, Math.max(h.length, ...t.rows.map(r => r[c].length)) + 4)); });
+        t.rows.forEach((row, ri) => row.forEach((v, c) => { const cell = ws.getCell(ri + 3, c + 1); cell.value = /^\d{1,9}$/.test(v) ? Number(v) : v; paint(cell, ri % 2 ? 'FFF1F5F9' : 'FFFFFFFF'); }));
+        ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: t.rows.length + 2, column: t.head.length } };
+      });
+      const url = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = document.createElement('a'); a.href = url; a.download = `${title}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { alert('تعذر تصدير Excel: ' + err.message); }
+    finally { button.disabled = false; button.innerHTML = label; }
+  }
+  async function tablesPdf(tables, title) {
+    const holder = document.createElement('div');
+    holder.style.cssText = 'position:fixed;left:-20000px;top:0;width:1120px';
+    holder.innerHTML = tables.map(t => {
+      const pages = [];
+      for (let i = 0; i < t.rows.length; i += 18) pages.push(`<div class="pdf-page-landscape" dir="rtl" style="width:1120px;height:790px;box-sizing:border-box;padding:24px;background:#fff;color:#0f172a;overflow:hidden">
+        <div style="background:#991b1b;color:#fff;font-weight:800;text-align:center;padding:10px;font-size:18px">شركة نايف للأغذية | ${esc(title)}</div>
+        <div style="text-align:center;font-weight:800;padding:6px;background:#fef3c7">${esc(t.title)}</div>
+        <table style="width:100%;border-collapse:collapse;font-size:11px;text-align:center"><thead><tr>${t.head.map(h => `<th style="border:1px solid #94a3b8;background:#1e3a8a;color:#fff;padding:5px">${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${t.rows.slice(i, i + 18).map((r, n) => `<tr style="background:${n % 2 ? '#f1f5f9' : '#fff'}">${r.map(v => `<td style="border:1px solid #94a3b8;padding:4px;height:28px">${esc(v.length > 110 ? v.slice(0, 110) + '…' : v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      return pages.join('');
+    }).join('');
+    document.body.appendChild(holder);
+    try { await savePdfFromReportElements(Array.from(holder.children), `${title}.pdf`, title); }
+    finally { holder.remove(); }
+  }
+  function addExports(anchorId, rootId, name, fromId, toId, withPdf) {
+    const id = 'ex_' + rootId.replace('tab-', '');
+    el(anchorId).insertAdjacentHTML('beforebegin', `<div class="flex flex-wrap gap-2 my-2">${withPdf ? buttons(id) : buttons(id).slice(buttons(id).indexOf('</button>') + 9)}</div>`);
+    const run = action => {
+      const tables = pageTables(rootId);
+      if (!tables.length) return alert('لا توجد بيانات للتصدير.');
+      const title = `${name} ${el(fromId)?.value || ''} - ${el(toId)?.value || ''}`;
+      action(tables, title);
+    };
+    el(id + '_xlsx').onclick = e => { const b = e.currentTarget; run((t, title) => tablesExcel(t, title, b)); };
+    if (withPdf) el(id + '_pdf').onclick = () => run(tablesPdf);
+  }
+  addExports('talabatPeriodStatus', 'tab-talabat', 'شكاوى طلبات', 'talabat_from', 'talabat_to', true);
+  addExports('kt_status', 'tab-keeta', 'شكاوى كيتا', 'kt_from', 'kt_to', true);
+  addExports('reportContainer', 'tab-reports', 'التقارير', 'filter_from', 'filter_to', false);
+
 })();
 </script>
 </body>
