@@ -18,6 +18,7 @@
     <!-- jsPDF & html2canvas -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
@@ -185,6 +186,7 @@
                 <button onclick="showTab('entry')" id="btn-entry" class="nav-btn bg-red-900 text-white rounded-lg shadow"><i class="fa-solid fa-plus-circle ml-1"></i> تسجيل شكوى</button>
                 <button onclick="showTab('reports')" id="btn-reports" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-file-invoice ml-1"></i> التقارير والـ PDF</button>
                 <button onclick="showTab('list')" id="btn-list" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-list-check ml-1"></i> سجل الشكاوى</button>
+                <button onclick="showTab('talabat')" id="btn-talabat" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-file-excel ml-1"></i> شكاوى طلبات الإجمالية</button>
                 <button onclick="showTab('settings')" id="btn-settings" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-gears ml-1"></i> الإعدادات</button>
                 <button onclick="logoutSystem()" class="nav-btn bg-slate-900 hover:bg-black text-white rounded-lg ml-2"><i class="fa-solid fa-right-from-bracket ml-1"></i> خروج</button>
             </div>
@@ -440,6 +442,97 @@
             </div>
         </section>
 
+        <!-- TAB 5: TALABAT IMPORTED COMPLAINTS -->
+        <section id="tab-talabat" class="hidden space-y-4">
+            <div class="bg-white rounded-xl shadow-md border border-slate-200 p-5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                    <h2 class="text-base font-extrabold text-slate-800"><i class="fa-solid fa-file-excel text-emerald-700 ml-2"></i> الشكاوى الإجمالية المستوردة من طلبات</h2>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-4 py-2 rounded-lg text-xs cursor-pointer shadow">
+                            <i class="fa-solid fa-file-arrow-up ml-1"></i> اختيار ملف Excel
+                            <input type="file" id="talabatComplaintsFile" accept=".xlsx,.xls,.csv" class="hidden" onchange="importTalabatComplaintsFile()">
+                        </label>
+                        <button type="button" id="deleteSelectedTalabatButton" onclick="deleteSelectedTalabatComplaints()" class="hidden bg-red-700 hover:bg-red-800 text-white font-bold px-4 py-2 rounded-lg text-xs shadow disabled:opacity-40 disabled:cursor-not-allowed" disabled>
+                            <i class="fa-solid fa-trash-can ml-1"></i> حذف الشكاوى المحددة
+                        </button>
+                        <span id="talabatSelectedDeleteCount" class="hidden text-xs font-bold text-red-700">لم يتم تحديد شكاوى</span>
+                    </div>
+                </div>
+                <div id="talabatImportStatus" class="text-xs text-slate-600" aria-live="polite">لم يتم رفع ملف في هذه الجلسة.</div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+                <div class="flex flex-wrap items-center gap-2 no-print">
+                    <span class="text-xs font-bold text-slate-600 ml-1">فترة سريعة:</span>
+                    <button type="button" data-talabat-period-preset="yesterday" data-period-key="yesterday" onclick="applyTalabatPeriodPreset('yesterday')" class="period-preset-btn">شكاوى أمس</button>
+                    <button type="button" data-talabat-period-preset="today" data-period-key="today" onclick="applyTalabatPeriodPreset('today')" class="period-preset-btn">شكاوى اليوم</button>
+                    <button type="button" data-talabat-period-preset="last7" data-period-key="last7" onclick="applyTalabatPeriodPreset('last7')" class="period-preset-btn">آخر 7 أيام</button>
+                    <button type="button" data-talabat-period-preset="currentMonth" data-period-key="currentMonth" onclick="applyTalabatPeriodPreset('currentMonth')" class="period-preset-btn">الشهر الحالي</button>
+                    <button type="button" data-talabat-period-preset="previousMonth" data-period-key="previousMonth" onclick="applyTalabatPeriodPreset('previousMonth')" class="period-preset-btn">الشهر السابق</button>
+                    <button type="button" data-talabat-period-preset="custom" data-period-key="custom" onclick="applyTalabatPeriodPreset('custom')" class="period-preset-btn">تخصيص فترة</button>
+                </div>
+                <div class="flex flex-wrap items-end gap-3">
+                    <div id="talabatCustomDateFields" class="hidden flex items-end gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">من تاريخ</label>
+                            <input type="date" id="talabat_from" onchange="markActivePeriodPreset('[data-talabat-period-preset]','custom')" class="border border-slate-300 rounded-lg p-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">إلى تاريخ</label>
+                            <input type="date" id="talabat_to" onchange="markActivePeriodPreset('[data-talabat-period-preset]','custom')" class="border border-slate-300 rounded-lg p-2 text-sm">
+                        </div>
+                        <button id="talabatApplyCustomButton" type="button" onclick="applyTalabatComplaintsFilter()" class="bg-blue-800 hover:bg-blue-900 text-white font-bold px-5 py-2 rounded-lg text-sm">تطبيق الفترة</button>
+                    </div>
+                    <div class="min-w-48">
+                        <label class="block text-xs font-bold text-slate-600 mb-1">مشرف المنطقة</label>
+                        <select id="talabat_manager_filter" onchange="clearTalabatSelectedDeletion();renderTalabatComplaintsPage()" class="border border-slate-300 rounded-lg p-2 text-sm w-full">
+                            <option value="">كل المشرفين</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="bg-blue-50 border border-blue-100 rounded-xl p-3"><div class="text-xs text-blue-800 font-bold">إجمالي الشكاوى للفترة</div><div id="talabat_total_count" class="text-2xl font-black text-blue-950 mt-1">0</div></div>
+                    <div class="bg-emerald-50 border border-emerald-100 rounded-xl p-3"><div class="text-xs text-emerald-800 font-bold">عدد المطاعم</div><div id="talabat_branch_count" class="text-2xl font-black text-emerald-950 mt-1">0</div></div>
+                    <div class="bg-amber-50 border border-amber-100 rounded-xl p-3"><div class="text-xs text-amber-800 font-bold">أسماء مطاعم تحتاج إلى ربط</div><div id="talabat_unmapped_count" class="text-2xl font-black text-amber-950 mt-1">0</div></div>
+                </div>
+                <div id="talabatPeriodStatus" class="text-xs text-slate-500"></div>
+            </div>
+
+            <div class="space-y-4">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+                    <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+                        <h3 class="text-sm font-extrabold text-slate-800">تفاصيل الشكاوى المستوردة</h3>
+                        <span id="talabatDetailsCount" class="bg-slate-100 text-slate-700 rounded-full px-3 py-1 text-xs font-bold">0 شكوى</span>
+                    </div>
+                    <div class="overflow-x-auto max-h-[650px] border border-slate-200 rounded-lg">
+                        <table class="w-full min-w-[1000px] text-xs text-right border-collapse">
+                            <thead class="bg-slate-800 text-white sticky top-0 z-10">
+                                <tr>
+                                    <th id="talabatSelectColumnHeader" class="p-2 text-center hidden">تحديد</th><th class="p-2">م</th><th class="p-2">التاريخ</th><th class="p-2">رقم الطلب</th>
+                                    <th class="p-2">اسم المطعم في طلبات</th><th class="p-2">اسم المطعم العربي</th>
+                                    <th class="p-2">مشرف المنطقة</th><th class="p-2">مدير التشغيل</th><th class="p-2">سبب الشكوى</th>
+                                </tr>
+                            </thead>
+                            <tbody id="talabatComplaintsTable" class="divide-y divide-slate-200">
+                                <tr><td colspan="9" class="p-5 text-center text-slate-400">اختر فترة لعرض الشكاوى.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+                    <h3 class="text-sm font-extrabold text-slate-800 border-b pb-2 mb-3">ملخص الشكاوى حسب المشرف</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-right border-collapse">
+                            <thead class="bg-slate-700 text-white"><tr><th class="p-2">المشرف</th><th class="p-2 text-center">عدد الشكاوى</th></tr></thead>
+                            <tbody id="talabatManagerSummary" class="divide-y divide-slate-200"><tr><td colspan="2" class="p-3 text-center text-slate-400">لا توجد بيانات</td></tr></tbody>
+                        </table>
+                    </div>
+                    <div id="talabatUnmappedNames" class="mt-3 text-xs text-amber-800"></div>
+                </div>
+            </div>
+        </section>
+
         <!-- TAB 4: SETTINGS -->
         <section id="tab-settings" class="hidden bg-white rounded-xl shadow-md p-6 space-y-6">
             <h2 class="text-base font-bold text-slate-800 border-b pb-3 flex items-center">
@@ -452,7 +545,7 @@
                     <p class="text-xs text-slate-500">حفظ نسخة من قاعدة البيانات أو استعادتها.</p>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <button onclick="exportBackup()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg text-xs shadow"><i class="fa-solid fa-download ml-1"></i> تحميل نسخة احتياطية</button>
+                    <button id="backupExportButton" onclick="exportBackup()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg text-xs shadow"><i class="fa-solid fa-download ml-1"></i> تحميل نسخة احتياطية</button>
                     <label class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-lg text-xs shadow cursor-pointer">
                         <i class="fa-solid fa-upload ml-1"></i> استعادة البيانات <input type="file" id="restoreFile" onchange="importBackup(event)" class="hidden" accept=".json">
                     </label>
@@ -536,6 +629,32 @@
                     </div>
                 </div>
             </div>
+
+            <!-- ربط أسماء مطاعم طلبات بالأسماء العربية الأساسية -->
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-800">ربط أسماء مطاعم طلبات بالأسماء الأساسية</h3>
+                        <p class="text-xs text-slate-500 mt-1">الأسماء المستوردة تُعرض بالاسم العربي المسجل في قائمة الأفرع، ويُستخرج المشرف ومدير التشغيل من بيانات الفرع الأساسية.</p>
+                    </div>
+                    <span id="talabatMappingsCount" class="bg-blue-100 text-blue-800 rounded-full px-3 py-1 text-xs font-bold">0 اسم</span>
+                </div>
+                <form id="addTalabatMappingForm" onsubmit="addTalabatMapping(event)" class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <input type="text" id="new_talabat_external_name" required placeholder="اسم المطعم كما يظهر في طلبات" class="border border-slate-300 rounded-lg p-2 text-xs">
+                    <select id="new_talabat_branch_name" required class="border border-slate-300 rounded-lg p-2 text-xs"></select>
+                    <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg p-2 text-xs"><i class="fa-solid fa-plus ml-1"></i> إضافة ربط</button>
+                </form>
+                <div class="max-h-[440px] overflow-auto border border-slate-200 rounded-lg bg-white">
+                    <table class="w-full min-w-[900px] text-xs text-right border-collapse">
+                        <thead class="bg-slate-700 text-white sticky top-0"><tr>
+                            <th class="p-2">اسم المطعم في طلبات</th><th class="p-2">الاسم العربي الأساسي</th>
+                            <th class="p-2">مدير المنطقة</th><th class="p-2">مدير التشغيل</th><th class="p-2">إجراءات</th>
+                        </tr></thead>
+                        <tbody id="talabatMappingsSettingsTable" class="divide-y divide-slate-200"></tbody>
+                    </table>
+                </div>
+            </div>
+
         </section>
 
     </main>
@@ -635,10 +754,10 @@
         <div class="title">مطور البرنامج 67011143</div>
     </a>
 
-    <!-- Firebase: per-record storage, safe legacy migration, realtime sync -->
+    <!-- Firebase: per-record storage, incremental realtime sync -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, collection, onSnapshot, runTransaction, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, collection, onSnapshot, runTransaction, deleteDoc, serverTimestamp, query, where, writeBatch, getDocsFromCache, Timestamp, arrayUnion, arrayRemove, CACHE_SIZE_UNLIMITED } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
         const firebaseConfig = {
@@ -655,7 +774,8 @@
         let db;
         try {
             db = initializeFirestore(app, {
-                localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+                // حجم غير محدود حتى لا يُحذف شيء من النسخة المحلية فيُعاد تنزيله من السحابة.
+                localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: CACHE_SIZE_UNLIMITED })
             });
         } catch (cacheInitError) {
             console.warn('Persistent Firestore cache unavailable; using standard cache:', cacheInitError);
@@ -679,77 +799,117 @@
         const cacheAll = () => {
             safeLocal('naif_branches', window.branches || []); safeLocal('naif_complaints', window.complaints || []);
             safeLocal('naif_supervisors', window.supervisors || []); safeLocal('naif_ops_managers', window.opsManagers || []);
-            safeLocal('naif_comp_types', window.complaintTypes || []);
+            safeLocal('naif_comp_types', window.complaintTypes || []); safeLocal('naif_talabat_mappings', window.talabatRestaurantMappings || []);
         };
         const complaintRef = id => doc(db, 'complaints', cleanId(id));
 
-        // A transaction creates only missing legacy records; it never overwrites a cloud record.
-        async function createIfMissing(id, data, collectionName='complaints') {
-            const ref = doc(db, collectionName, cleanId(id));
-            return runTransaction(db, async tx => {
-                const snap = await tx.get(ref);
-                if (!snap.exists()) { tx.set(ref, { ...data, migratedAt: serverTimestamp() }); return 'created'; }
-                return 'exists';
-            });
-        }
-        async function migrateLegacyData() {
-            if (localStorage.getItem('naif_migration_v2_done') === '1') return;
-            status('جارٍ فحص البيانات القديمة وحمايتها...');
-            const legacySnap = await getDoc(doc(db, 'naif_data', 'main_store'));
-            const legacy = legacySnap.exists() ? legacySnap.data() : {};
-            const localComplaints = JSON.parse(localStorage.getItem('naif_complaints') || '[]');
-            const allLegacy = new Map();
-            [...(legacy.complaints || []), ...(localComplaints || [])].forEach(c => { if (c && c.id != null) allLegacy.set(String(c.id), c); });
-            let migrated = 0, conflicts = 0;
-            for (const [id, c] of allLegacy) {
-                const result = await createIfMissing(id, { ...c, id: c.id, source: c.source || 'نايف' });
-                if (result === 'created') migrated++;
-                else {
-                    const current = await getDoc(complaintRef(id));
-                    const remote = current.exists() ? current.data() : null;
-                    if (remote && JSON.stringify({ ...c, source: c.source || 'نايف' }) !== JSON.stringify(Object.fromEntries(Object.entries(remote).filter(([k]) => k !== 'migratedAt' && k !== 'createdAt' && k !== 'updatedAt')))) {
-                        // Preserve a differing local copy for review instead of replacing cloud data.
-                        const recoveryId = cleanId(deviceKey + '_' + id);
-                        const recoveryRef = doc(db, 'migration_recovery', recoveryId);
-                        const recoverySnap = await getDoc(recoveryRef);
-                        if (!recoverySnap.exists()) { await setDoc(recoveryRef, { originalId: c.id, complaint: c, deviceKey, recoveredAt: serverTimestamp(), reason: 'نسخة محلية تختلف عن النسخة الموجودة على السحابة؛ محفوظة للمراجعة ولا تستبدل الأصل.' }); conflicts++; }
-                    }
-                }
-            }
-            // First-time settings migration: legacy cloud settings win; otherwise use local cache.
-            const settingsRef = doc(db, 'settings', 'main');
-            const settingsSnap = await getDoc(settingsRef);
-            if (!settingsSnap.exists()) {
-                const settings = {
-                    branches: legacy.branches || JSON.parse(localStorage.getItem('naif_branches') || 'null') || window.branches || [],
-                    supervisors: legacy.supervisors || JSON.parse(localStorage.getItem('naif_supervisors') || 'null') || window.supervisors || [],
-                    opsManagers: legacy.opsManagers || JSON.parse(localStorage.getItem('naif_ops_managers') || 'null') || window.opsManagers || [],
-                    complaintTypes: legacy.complaintTypes || JSON.parse(localStorage.getItem('naif_comp_types') || 'null') || window.complaintTypes || []
-                };
-                await setDoc(settingsRef, settings);
-            }
-            // تم إيقاف سجل الحركات؛ لا يتم ترحيل أي سجل قديم أو إنشاء سجلات جديدة.
-            localStorage.setItem('naif_migration_v2_done', '1');
-            status(`تم فحص الترحيل: ${migrated} شكوى جديدة، ${conflicts} نسخة محلية مختلفة محفوظة للمراجعة.`, true);
-        }
-
         window.saveComplaintCloud = async function(complaint) {
+            if (!cloudReady && window.firebaseStartupPromise) { try { await window.firebaseStartupPromise; } catch (_) {} }
             if (!cloudReady) throw new Error('Firebase غير متصل؛ لم يتم تأكيد حفظ الشكوى على السحابة.');
             const payload = { ...complaint, updatedAt: serverTimestamp(), updatedByDevice: deviceKey };
             const bytes = new Blob([JSON.stringify(payload)]).size;
             if (bytes > 850000) throw new Error('حجم بيانات الشكوى كبير جداً. قلل حجم الصورة قبل الحفظ لتجنب حد Firestore.');
             await setDoc(complaintRef(complaint.id), payload, { merge: true });
+            // استعادة شكوى محذوفة سابقاً (من نسخة احتياطية) تلغي علامة الحذف
+            if (deleted.has(cleanId(complaint.id))) await setDoc(deletedRef(), { ids: arrayRemove(cleanId(complaint.id)) }, { merge: true });
             return true;
         };
         window.deleteComplaintCloud = async function(id) {
+            if (!cloudReady && window.firebaseStartupPromise) { try { await window.firebaseStartupPromise; } catch (_) {} }
             if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بـ Firebase.');
-            await deleteDoc(complaintRef(id));
+            // نسجل رقم الشكوى المحذوفة حتى تعرف بقية الأجهزة دون إعادة تحميل كل الشكاوى.
+            const batch = writeBatch(db);
+            batch.delete(complaintRef(id));
+            batch.set(deletedRef(), { ids: arrayUnion(cleanId(id)) }, { merge: true });
+            await batch.commit();
+        };
+        let stopTalabatComplaintsListener = null;
+        let activeTalabatRangeKey = '';
+        // Only manager-level users (level 1) may select/delete imported Talabat complaints.
+        window.talabatSelectedDeleteIds = window.talabatSelectedDeleteIds || new Set();
+        window.saveTalabatComplaintsCloud = async function(records) {
+            // Wait for the initial Firebase authentication attempt instead of reporting
+            // a false "offline" error while the app is still starting on a fresh device.
+            if (!cloudReady && window.firebaseStartupPromise) {
+                try { await window.firebaseStartupPromise; } catch (_) { /* checked below */ }
+            }
+            if (!cloudReady) throw new Error('لم يكتمل تسجيل الدخول إلى Firebase. أعد تحميل الصفحة وتأكد من اتصال الإنترنت وتفعيل Anonymous Authentication.');
+            let rows = Array.isArray(records) ? records : [];
+            // لا نعيد كتابة السجلات الموجودة بنفس البيانات: كل كتابة تُقرأ مرة أخرى في كل جهاز فاتح.
+            const dates = rows.map(r => r.date).filter(Boolean).sort();
+            if (dates.length) {
+                const existing = await getDocs(query(collection(db, 'talabat_complaints'), where('date', '>=', dates[0]), where('date', '<=', dates[dates.length - 1])));
+                const old = new Map(existing.docs.map(d => [d.id, d.data()]));
+                const fields = ['date','deliveredAt','externalRestaurant','branchName','manager','ops','reason','orderNo'];
+                rows = rows.filter(r => { const o = old.get(cleanId(r.id)); return !o || fields.some(f => String(o[f] ?? '') !== String(r[f] ?? '')); });
+            }
+            let committed = 0;
+            for (let offset = 0; offset < rows.length; offset += 450) {
+                const chunk = rows.slice(offset, offset + 450);
+                const batch = writeBatch(db);
+                chunk.forEach(row => {
+                    const ref = doc(db, 'talabat_complaints', cleanId(row.id));
+                    batch.set(ref, { ...row, updatedAt: serverTimestamp(), updatedByDevice: deviceKey }, { merge: true });
+                });
+                try {
+                    // Resolve only after Firestore confirms this batch commit.
+                    await batch.commit();
+                    committed += chunk.length;
+                } catch (err) {
+                    const code = err?.code || 'unknown';
+                    const detail = code === 'permission-denied'
+                        ? 'الصلاحيات تمنع الكتابة إلى talabat_complaints. أضف قاعدة المجموعة المحددة مع الإبقاء على بقية قواعدك.'
+                        : code === 'unauthenticated'
+                            ? 'جلسة Firebase غير مصادق عليها. تحقق من تفعيل Anonymous Authentication.'
+                            : code === 'unavailable'
+                                ? 'خدمة Firestore غير متاحة حالياً أو انقطع الاتصال. أعد المحاولة عند عودة الإنترنت.'
+                                : code === 'resource-exhausted'
+                                    ? 'تم تجاوز حصة Firebase أو حدّ الموارد.'
+                                    : 'تعذر تأكيد حفظ دفعة البيانات في Firestore.';
+                    throw new Error(`${detail} (Firebase: ${code}; تم تأكيد حفظ ${committed} من ${rows.length} سجل قبل الخطأ).`);
+                }
+            }
+            return committed;
+        };
+        window.stopTalabatComplaintsRealtime = function() {
+            if (stopTalabatComplaintsListener) stopTalabatComplaintsListener();
+            stopTalabatComplaintsListener = null;
+            activeTalabatRangeKey = '';
+        };
+        window.startTalabatComplaintsRealtime = function(from, to) {
+            if (!cloudReady) return false;
+            const rangeKey = `${from || ''}|${to || ''}`;
+            if (stopTalabatComplaintsListener && activeTalabatRangeKey === rangeKey) return true;
+            window.stopTalabatComplaintsRealtime();
+            let sourceRef = collection(db, 'talabat_complaints');
+            if (from && to) sourceRef = query(sourceRef, where('date', '>=', from), where('date', '<=', to));
+            activeTalabatRangeKey = rangeKey;
+            stopTalabatComplaintsListener = onSnapshot(sourceRef, { includeMetadataChanges: true }, snap => {
+                const loaded = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a,b) => String(b.deliveredAt || '').localeCompare(String(a.deliveredAt || '')));
+                window.talabatComplaints = loaded;
+                try {
+                    const cached = JSON.parse(localStorage.getItem('naif_talabat_complaints') || '[]');
+                    const outsideRange = cached.filter(x => snap.metadata.fromCache || !(String(x.date || '') >= String(from || '') && String(x.date || '') <= String(to || '')));
+                    const cacheMap = new Map(outsideRange.map(x => [String(x.id), x]));
+                    loaded.forEach(x => cacheMap.set(String(x.id), x));
+                    localStorage.setItem('naif_talabat_complaints', JSON.stringify(Array.from(cacheMap.values())));
+                } catch (e) { console.warn('Talabat complaints cache:', e); }
+                window.talabatComplaintsCloudError = '';
+                if (window.renderTalabatComplaintsPage && !document.getElementById('tab-talabat')?.classList.contains('hidden')) window.renderTalabatComplaintsPage();
+            }, err => {
+                console.error('Talabat complaints listener failed:', err);
+                window.talabatComplaintsCloudError = err.code === 'permission-denied' ? 'لا توجد صلاحية لقراءة مجموعة talabat_complaints في قواعد Firestore.' : 'تعذر تحميل شكاوى طلبات من Firebase.';
+                if (window.renderTalabatComplaintsPage) window.renderTalabatComplaintsPage();
+            });
+            return true;
         };
         window.saveSettingsCloud = async function() {
+            if (!cloudReady && window.firebaseStartupPromise) { try { await window.firebaseStartupPromise; } catch (_) {} }
             if (!cloudReady) return;
             await setDoc(doc(db, 'settings', 'main'), {
                 branches: window.branches || [], supervisors: window.supervisors || [],
                 opsManagers: window.opsManagers || [], complaintTypes: window.complaintTypes || [],
+                talabatRestaurantMappings: window.talabatRestaurantMappings || [],
                 updatedAt: serverTimestamp(), updatedByDevice: deviceKey
             }, { merge: true });
         };
@@ -761,12 +921,172 @@
         window.syncToFirebase = async function() { await window.saveSettingsCloud(); };
         window.manualCloudSync = async function() { status('المزامنة تلقائية؛ لا يلزم الضغط على زر.'); };
 
+        // ===== مزامنة الشكاوى: تنزيل كامل أول مرة فقط، ثم متابعة التغييرات =====
+        const SYNC_KEY = 'naif_sync_v2';
+        const LEGACY_SYNC_KEY = 'naif_sync_v1';
+        const SYNC_OVERLAP_MS = 120000; // تداخل دقيقتين لتجنب فقد أي تحديث أثناء الانتقال
+        const deletedRef = () => doc(db, 'settings', 'deleted_complaints');
+        let stopDeleted = null;
+        let deleted = new Set();
+
+        function isBuiltInDemoComplaint(c) {
+            if (!c) return false;
+            const id = String(c.id ?? '');
+            const date = String(c.date ?? '');
+            const branch = String(c.branch ?? '');
+            const phone = String(c.phone ?? '');
+            return (id === '1' && date === '2026-10-01' && branch === 'الشويخ واره' && phone === '90958919') ||
+                   (id === '2' && date === '2026-10-01' && branch === 'صباح السالم' && phone === '66637172');
+        }
+
+        async function startComplaintsSync() {
+            if (stopComplaints) stopComplaints();
+            if (stopDeleted) stopDeleted();
+            const col = collection(db, 'complaints');
+            let meta = null;
+            try {
+                meta = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null') ||
+                       JSON.parse(localStorage.getItem(LEGACY_SYNC_KEY) || 'null');
+            } catch (_) { meta = null; }
+
+            const items = new Map();
+            let lastSyncMs = Number(meta?.lastSync || 0);
+            let synced = false;
+            const persistSyncMeta = () => {
+                synced = true;
+                safeLocal(SYNC_KEY, { version: 2, lastSync: lastSyncMs || (Date.now() - 86400000), count: Array.from(items.keys()).filter(id => !deleted.has(id)).length });
+            };
+            const publish = () => {
+                window.complaints = Array.from(items.entries())
+                    .filter(([id, c]) => !deleted.has(id) && !isBuiltInDemoComplaint({ ...c, id: c.id ?? id }))
+                    .map(([, c]) => c)
+                    .sort((a,b) => Number(b.id || 0)-Number(a.id || 0));
+                safeLocal('naif_complaints', window.complaints);
+                if (window.updateStats) window.updateStats();
+                if (!document.getElementById('tab-list')?.classList.contains('hidden') && window.renderComplaintsList) window.renderComplaintsList();
+                if (!document.getElementById('tab-reports')?.classList.contains('hidden') && window.renderActiveReport) window.renderActiveReport();
+                status(`متصل – ${window.complaints.length} شكوى`, true);
+            };
+
+            stopDeleted = onSnapshot(deletedRef(), snap => {
+                deleted = new Set(snap.exists() ? (snap.data().ids || []) : []);
+                publish();
+                if (synced) persistSyncMeta(); // حتى لا يُعاد التحميل الكامل بعد حذف شكوى
+            }, err => console.error('Deleted complaints listener failed:', err));
+
+            const attachDeltaListener = (cursorMs, onServerReady) => {
+                const cutoff = Math.max(0, cursorMs - SYNC_OVERLAP_MS);
+                const deltaSource = query(col, where('updatedAt', '>', Timestamp.fromMillis(cutoff)));
+                let ready = false;
+                const unsubscribe = onSnapshot(deltaSource, { includeMetadataChanges: true }, snap => {
+                    let changed = false;
+                    snap.docChanges().forEach(ch => {
+                        const id = ch.doc.id;
+                        if (ch.type === 'removed') {
+                            changed = items.delete(id) || changed;
+                            return;
+                        }
+                        const data = ch.doc.data();
+                        items.set(id, data);
+                        changed = true;
+                    });
+                    snap.docs.forEach(d => {
+                        const t = d.data().updatedAt;
+                        if (t && typeof t.toMillis === 'function') lastSyncMs = Math.max(lastSyncMs, t.toMillis());
+                    });
+                    if (changed) publish();
+                    if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
+                        persistSyncMeta();
+                        if (!ready) {
+                            ready = true;
+                            if (typeof onServerReady === 'function') onServerReady();
+                        }
+                    }
+                }, err => {
+                    console.error('Incremental complaints listener failed:', err);
+                    status(err.code === 'resource-exhausted' ? 'انتهت حصة Firebase اليومية' : 'تعذر استقبال التغييرات الجديدة للشكاوى');
+                });
+                return unsubscribe;
+            };
+
+            // استخدم نسخة IndexedDB إذا تأكدنا أن عدد مستنداتها لا يقل عن آخر عدد مكتمل.
+            let cacheComplete = false;
+            if (meta && Number.isFinite(lastSyncMs) && lastSyncMs > 0) {
+                try {
+                    const cached = await getDocsFromCache(col);
+                    const expected = Math.max(0, Number(meta.count || 0));
+                    if (cached.size >= expected) {
+                        cached.docs.forEach(d => {
+                            const data = d.data();
+                            items.set(d.id, data);
+                        });
+                        cacheComplete = true;
+                        synced = true;
+                    }
+                } catch (e) {
+                    console.warn('Firestore cache is incomplete; a one-time full sync is required:', e);
+                }
+            }
+
+            if (cacheComplete) {
+                publish(); // عرض النسخة المحلية فوراً، ثم استقبال التغييرات فقط.
+                const stopDelta = attachDeltaListener(lastSyncMs, null);
+                stopComplaints = () => stopDelta();
+                return;
+            }
+
+            // جهاز جديد أو ذاكرة محلية ناقصة: تحميل كامل مرة واحدة.
+            let stopFull = null;
+            let stopDelta = null;
+            let deltaReady = false;
+            let firstFullServerSnapshot = false;
+            stopFull = onSnapshot(col, { includeMetadataChanges: true }, snap => {
+                if (snap.metadata.fromCache && snap.empty) return;
+                items.clear();
+                snap.docs.forEach(d => {
+                    const data = d.data();
+                    items.set(d.id, data);
+                });
+                let newest = lastSyncMs;
+                snap.docs.forEach(d => {
+                    const t = d.data().updatedAt;
+                    if (t && typeof t.toMillis === 'function') newest = Math.max(newest, t.toMillis());
+                });
+                if (newest > lastSyncMs) lastSyncMs = newest;
+                publish();
+
+                if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites && !firstFullServerSnapshot) {
+                    firstFullServerSnapshot = true;
+                    // إذا كانت السجلات القديمة لا تحتوي updatedAt، نستخدم نافذة قصيرة آمنة.
+                    if (!lastSyncMs) lastSyncMs = Date.now() - 86400000;
+                    persistSyncMeta();
+                    stopDelta = attachDeltaListener(lastSyncMs, () => {
+                        deltaReady = true;
+                        // نوقف مستمع المجموعة الكاملة بعد تأكيد اتصال مستمع التغييرات؛
+                        // نافذة التداخل تضمن عدم فقد التحديثات التي حدثت أثناء التحويل.
+                        if (stopFull) { stopFull(); stopFull = null; }
+                        stopComplaints = () => { if (stopDelta) stopDelta(); };
+                    });
+                }
+            }, err => {
+                console.error('Initial complaints sync failed:', err);
+                status(err.code === 'resource-exhausted' ? 'انتهت حصة Firebase اليومية' : 'تعذر تحميل الشكاوى من Firebase');
+            });
+            stopComplaints = () => {
+                if (stopFull) stopFull();
+                if (stopDelta) stopDelta();
+            };
+        }
+
         async function startCloud() {
             try {
                 status('جارٍ تسجيل الاتصال الآمن...');
                 await signInAnonymously(auth);
-                await migrateLegacyData();
+                // Authentication is sufficient to attempt Firestore operations. Do not
+                // hold the import feature behind the initial data load.
                 cloudReady = true;
+                window.firebaseReady = true;
+                status('تم تسجيل الدخول إلى Firebase؛ جارٍ تحميل البيانات...', true);
                 const settingsRef = doc(db, 'settings', 'main');
                 stopSettings = onSnapshot(settingsRef, snap => {
                     if (snap.exists()) {
@@ -775,27 +1095,59 @@
                         if (d.supervisors) window.supervisors = d.supervisors;
                         if (d.opsManagers) window.opsManagers = d.opsManagers;
                         if (d.complaintTypes) window.complaintTypes = d.complaintTypes.map((t,i)=>({ ...t, id:t.id || 'type_'+i+'_'+btoa(unescape(encodeURIComponent(t.name+'|'+t.category))).replace(/[^a-zA-Z0-9]/g,'').slice(0,18) }));
+                        if (Array.isArray(d.talabatRestaurantMappings)) window.talabatRestaurantMappings = d.talabatRestaurantMappings;
+                        else if (!window._talabatMappingSeedQueued && (window.talabatRestaurantMappings || []).length) { window._talabatMappingSeedQueued = true; setTimeout(() => window.queueSettingsCloudSave && window.queueSettingsCloudSave(), 900); }
                         cacheAll(); if (window.initAppUI) window.initAppUI(); if (window.renderSettingsUI) window.renderSettingsUI(); if (window.renderActiveReport) window.renderActiveReport();
                     }
                 }, err => { console.error(err); status('انقطع الاستماع لإعدادات السحابة'); });
-                stopComplaints = onSnapshot(collection(db, 'complaints'), snap => {
-                    window.complaints = snap.docs.map(d => d.data()).sort((a,b) => Number(b.id || 0)-Number(a.id || 0));
-                    safeLocal('naif_complaints', window.complaints);
-                    if (window.updateStats) window.updateStats();
-                    if (!document.getElementById('tab-list')?.classList.contains('hidden') && window.renderComplaintsList) window.renderComplaintsList();
-                    if (!document.getElementById('tab-reports')?.classList.contains('hidden') && window.renderActiveReport) window.renderActiveReport();
-                    status(`متصل – ${window.complaints.length} شكوى`, true);
-                }, err => { console.error(err); status('خطأ في استقبال الشكاوى من Firebase'); });
+                await startComplaintsSync();
                 window.firebaseReady = true;
+                return true;
             } catch (err) {
                 console.error('Firebase startup failed:', err);
                 cloudReady = false;
+                window.firebaseReady = false;
                 status('تعذر الاتصال بـ Firebase – لا تسجل شكاوى جديدة قبل إصلاح الاتصال.');
-                alert('تعذر الاتصال الآمن بقاعدة البيانات. لم يتم رفع البيانات. تحقق من تفعيل Anonymous Authentication وقواعد Firestore قبل الاستخدام.');
+                console.error('Firebase authentication/startup error code:', err?.code, err);
+                alert(`تعذر الاتصال الآمن بقاعدة البيانات. لم يتم رفع البيانات.\nرمز الخطأ: ${err?.code || 'غير محدد'}\nتحقق من تفعيل Anonymous Authentication واتصال الإنترنت.`);
+                return false;
             }
         }
-        window.loadFromFirebase = startCloud;
-        startCloud();
+        window.fetchFullBackupDataCloud = async function() {
+            if (!cloudReady) throw new Error('يجب تسجيل الدخول والاتصال بقاعدة البيانات قبل إنشاء النسخة الاحتياطية.');
+            // النسخة الاحتياطية الكاملة تقرأ المصدر السحابي مباشرة عند طلب المستخدم فقط.
+            const [complaintsSnap, talabatSnap] = await Promise.all([
+                getDocs(collection(db, 'complaints')),
+                getDocs(collection(db, 'talabat_complaints'))
+            ]);
+            const complaints = complaintsSnap.docs
+                .map(d => ({ ...d.data(), id: d.data().id ?? d.id }))
+                .filter(c => !isBuiltInDemoComplaint(c));
+            const talabatComplaints = talabatSnap.docs.map(d => ({ ...d.data(), id: d.id }));
+            return { complaints, talabatComplaints };
+        };
+
+        // ابدأ Firebase بعد دخول المستخدم فقط، أو عند استعادة دخوله على الجهاز الموثوق.
+        let firebaseStartupPromise = null;
+        window.firebaseStartupPromise = null;
+        window.loadFromFirebase = function() {
+            if (!firebaseStartupPromise) {
+                firebaseStartupPromise = startCloud().then(ok => {
+                    if (!ok) {
+                        firebaseStartupPromise = null;
+                        window.firebaseStartupPromise = null;
+                    }
+                    return ok;
+                }).catch(err => {
+                    firebaseStartupPromise = null;
+                    window.firebaseStartupPromise = null;
+                    throw err;
+                });
+                window.firebaseStartupPromise = firebaseStartupPromise;
+            }
+            return firebaseStartupPromise;
+        };
+        if (window._systemLoginActive) window.loadFromFirebase();
     </script>
 
     <script>
@@ -897,11 +1249,23 @@
 
         window.complaintTypes = (window.complaintTypes || []).map((t,i)=>({ id:t.id || 'type_'+i+'_'+String(t.category||'').replace(/\W/g,'')+'_'+String(t.name||'').replace(/\W/g,''), ...t }));
 
+        const defaultTalabatRestaurantMappings = [{"externalName":"Naif Chicken Restaurant, Abu Ftaira","branchName":"اسواق القرين","manager":"محمد مرتضى","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Jabriya 2 - Jabriya BD","branchName":"الجابرية بنت الديك","manager":"طارق حمدي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Jabriya 1 - Jabriya Tikka","branchName":"الجابرية تكا و فرايد","manager":"طارق حمدي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Jahra (Makkah Complex), Jahra - Jahra Area","branchName":"الجهراء - مجمع مكة","manager":"وليد صبري","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Jahra 2 -Jahra Ind","branchName":"الجهراء الصناعية","manager":"ثروت المرجاوي","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Khairan Oia","branchName":"الخيران أويا","manager":"عماد عبدالحميد","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Wafra Farm","branchName":"الخيول","manager":"محمد حجازي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Dasma","branchName":"الدسمة وبنيد القار","manager":"محمد انور","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Riqqa","branchName":"الرقة","manager":"محمد حجازي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Reggai","branchName":"الرقعي","manager":"ثروت المرجاوي","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Salmiya Sindbad","branchName":"السندباد","manager":"طارق حمدي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Sharq","branchName":"الشرق","manager":"محمد انور","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Shuwaikh","branchName":"الشويخ واره","manager":"ثروت المرجاوي","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Suleibiya","branchName":"الصليبية","manager":"مختار محمود","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Dabaya","branchName":"الضباعية","manager":"عماد عبدالحميد","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Ardhiya","branchName":"العارضية الحرفية","manager":"ثروت المرجاوي","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Fahaheel","branchName":"الفحاحيل","manager":"عماد عبدالحميد","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Farwaniya","branchName":"الفروانية","manager":"مختار محمود","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Fintas","branchName":"الفنطاس","manager":"محمد انور","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Faiha","branchName":"الفيحاء","manager":"وليد صبري","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Qadsiya","branchName":"القادسية","manager":"وليد صبري","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Mangaf","branchName":"المنقف","manager":"عماد عبدالحميد","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Salmiya Nafoura","branchName":"النافورة","manager":"طارق حمدي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Abu Halifa","branchName":"أبوحليفة","manager":"محمد حجازي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Zahra","branchName":"جمعية الزهراء التعاونية","manager":"وليد صبري","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Shuhada","branchName":"جمعية الشهداء","manager":"وليد صبري","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Sulaibiya","branchName":"جمعية الصليبية","manager":"مختار محمود","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Al-Qurain","branchName":"جمعية العدان والقصور","manager":"محمد مرتضى","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Qairawan","branchName":"جمعية القيروان","manager":"مختار محمود","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Wafra","branchName":"جمعية الوفرة","manager":"محمد حجازي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Abu Fatira Co-Op","branchName":"جمعية أبو فطيرة","manager":"عماد عبدالحميد","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Jaber Al-Ahmed","branchName":"جمعية مدينة جابر الأحمد","manager":"ثروت المرجاوي","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Hawally Park","branchName":"حولي الترفيهي","manager":"وليد صبري","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Khaitan","branchName":"خيطان العصيمي","manager":"محمد مرتضى","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Salwa","branchName":"سلوى","manager":"محمد انور","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Jeleeb Souq","branchName":"سوق الجليب","manager":"مختار محمود","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Salmiya Sayed Yasin","branchName":"سيد ياسين","manager":"طارق حمدي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Salmiya Bahrain St","branchName":"شارع البحرين","manager":"طارق حمدي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Ahmadi Ind","branchName":"شرق الاحمدي","manager":"محمد حجازي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Sabah Al-Salem","branchName":"صباح السالم","manager":"محمد انور","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Alareen Complex, Sabah Al-Salem","branchName":"صباح السالم - العرين","manager":"محمد انور","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant , West Abu fatira","branchName":"غرب أبو فطيرة الحرفية","manager":"محمد مرتضى","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Sabah Al Ahmad Residential","branchName":"مدينة صباح الاحمد","manager":"محمد حجازي","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Mishrif","branchName":"مشرف","manager":"محمد انور","ops":"هاني عبدالله"},{"externalName":"Naif Chicken Restaurant, Sulaibikhat","branchName":"نادي الصليبخات","manager":"ثروت المرجاوي","ops":"طارق بيومي"},{"externalName":"Naif Chicken Restaurant, Hadiya","branchName":"هدية","manager":"محمد حجازي","ops":"هاني عبدالله"}];
         window.branches = JSON.parse(localStorage.getItem('naif_branches')) || defaultBranches;
-        window.complaints = JSON.parse(localStorage.getItem('naif_complaints')) || [
-            { id: 1, date: '2026-10-01', source: 'نايف', branch: 'الشويخ واره', manager: 'ثروت المرجاوي', ops: 'طارق بيومي', phone: '90958919', details: 'العميل يشتكي علي جوده الطلب و ناقص 3 بيبسي', types: ['غير مطابق للمواصفات', 'ناقص'], image: '' },
-            { id: 2, date: '2026-10-01', source: 'نايف', branch: 'صباح السالم', manager: 'محمد أنور', ops: 'هاني عبدالله', phone: '66637172', details: 'العميل يشتكي من عوار بالبطن', types: ['غير مطابق للمواصفات'], image: '' }
-        ];
+        window.talabatRestaurantMappings = JSON.parse(localStorage.getItem('naif_talabat_mappings') || 'null') || defaultTalabatRestaurantMappings;
+        window.talabatComplaints = JSON.parse(localStorage.getItem('naif_talabat_complaints') || '[]');
+        // لا توجد بيانات تجريبية افتراضية: الجهاز الجديد يبدأ بقائمة فارغة إلى أن تصل بيانات Firebase.
+        const isBundledDemoComplaint = c => {
+            if (!c) return false;
+            const id = String(c.id ?? ''), date = String(c.date ?? ''), branch = String(c.branch ?? ''), phone = String(c.phone ?? '');
+            return (id === '1' && date === '2026-10-01' && branch === 'الشويخ واره' && phone === '90958919') ||
+                   (id === '2' && date === '2026-10-01' && branch === 'صباح السالم' && phone === '66637172');
+        };
+        let savedLocalComplaints = [];
+        try { const parsed = JSON.parse(localStorage.getItem('naif_complaints') || '[]'); savedLocalComplaints = Array.isArray(parsed) ? parsed : []; } catch (_) {}
+        window.complaints = savedLocalComplaints.filter(c => !isBundledDemoComplaint(c));
+        if (window.complaints.length !== savedLocalComplaints.length) {
+            try { localStorage.setItem('naif_complaints', JSON.stringify(window.complaints)); } catch (_) {}
+        }
 
         let currentUserLevel = null;
         const PASS_LEVEL_1 = "885522";
@@ -965,6 +1329,8 @@
         }
 
         function initSystemAfterLogin() {
+            window._systemLoginActive = true;
+            if (window.loadFromFirebase) window.loadFromFirebase();
             window.initAppUI();
             const today = new Date();
             const todayStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
@@ -993,6 +1359,7 @@
                 const settingsBtn = document.getElementById('btn-settings');
                 if (settingsBtn) settingsBtn.style.display = 'inline-block';
             }
+            if (window.updateTalabatManagerControls) window.updateTalabatManagerControls();
         }
 
         window.verifyPassword = function(callback) {
@@ -1025,12 +1392,18 @@
         };
 
 
+        // حفظ محلي فقط. امتلاء ذاكرة المتصفح لا يجب أن يوقف العملية.
+        window.cacheDataLocal = function() {
+            [['naif_branches', window.branches], ['naif_complaints', window.complaints], ['naif_supervisors', window.supervisors],
+             ['naif_ops_managers', window.opsManagers], ['naif_comp_types', window.complaintTypes],
+             ['naif_talabat_mappings', window.talabatRestaurantMappings || []]].forEach(([key, value]) => {
+                try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { console.warn('Local cache quota:', key, e); }
+            });
+        };
+
+        // تُستخدم عند تعديل الإعدادات فقط
         window.saveDataLocal = function() {
-            localStorage.setItem('naif_branches', JSON.stringify(window.branches));
-            localStorage.setItem('naif_complaints', JSON.stringify(window.complaints));
-            localStorage.setItem('naif_supervisors', JSON.stringify(window.supervisors));
-            localStorage.setItem('naif_ops_managers', JSON.stringify(window.opsManagers));
-            localStorage.setItem('naif_comp_types', JSON.stringify(window.complaintTypes));
+            window.cacheDataLocal();
             if (window.queueSettingsCloudSave) window.queueSettingsCloudSave();
         };
 
@@ -1192,7 +1565,8 @@
                     return;
                 }
             }
-            ['entry', 'reports', 'list', 'settings'].forEach(t => {
+            if (tabName !== 'talabat' && window.stopTalabatComplaintsRealtime) window.stopTalabatComplaintsRealtime();
+            ['entry', 'reports', 'list', 'talabat', 'settings'].forEach(t => {
                 const tabEl = document.getElementById(`tab-${t}`);
                 if (tabEl) tabEl.classList.add('hidden');
                 const btn = document.getElementById(`btn-${t}`);
@@ -1219,6 +1593,7 @@
             if (tabName === 'list') renderComplaintsList();
             if (tabName === 'reports') renderActiveReport();
             if (tabName === 'settings') renderSettingsUI();
+            if (tabName === 'talabat' && window.initTalabatComplaintsPage) window.initTalabatComplaintsPage();
         };
 
         window.goToRecordListWithFilter = function(mode) {
@@ -1260,7 +1635,7 @@
                     phone: phoneVal, details: document.getElementById('c_details').value.trim(), types, typeIds, image: imgData,
                     createdAtClient: new Date().toISOString() };
                 await window.saveComplaintCloud(newC);
-                window.complaints.unshift(newC); window.saveDataLocal();
+                window.complaints = [newC, ...window.complaints.filter(c => c.id !== newC.id)]; window.cacheDataLocal();
                 updateStats(); renderComplaintsList();
                 alert('تم تأكيد حفظ الشكوى على Firebase بنجاح.');
                 this.reset(); const today = new Date();
@@ -1585,7 +1960,7 @@
                 const updated = { ...old, id, date:document.getElementById('edit_c_date').value, source:document.getElementById('edit_c_source').value,
                     branch:foundBranch.name, manager:foundBranch.manager, ops:foundBranch.ops, phone:phoneVal,
                     details:document.getElementById('edit_c_details').value.trim(), types, typeIds, image };
-                await window.saveComplaintCloud(updated); window.complaints[idx]=updated; window.saveDataLocal();
+                await window.saveComplaintCloud(updated); window.complaints = window.complaints.map(c => Number(c.id) === id ? updated : c); window.cacheDataLocal();
                 updateStats(); renderComplaintsList(); renderActiveReport(); closeEditComplaintModal(); alert('تم حفظ التعديلات على Firebase بنجاح.');
             } catch(err) { console.error(err); alert('لم يتم تأكيد حفظ التعديل على Firebase: '+(err.message||err)); }
         };
@@ -1599,7 +1974,7 @@
             const comp = window.complaints.find(x => Number(x.id) === Number(id));
             try { await window.deleteComplaintCloud(id); } catch(err) { alert('فشل حذف الشكوى من Firebase: '+(err.message||err)); return; }
             window.complaints = window.complaints.filter(c => Number(c.id) !== Number(id));
-            window.saveDataLocal();
+            window.cacheDataLocal();
             updateStats();
             renderComplaintsList();
             renderActiveReport();
@@ -1613,6 +1988,7 @@
             renderComplaintTypesManagement();
             renderSupervisorsDropdown();
             renderOpsDropdown();
+            renderTalabatMappingsSettings();
         };
 
         function renderSupervisorsManagement() {
@@ -1885,12 +2261,21 @@
         };
 
         window.exportBackup = async function() {
+            const button = document.getElementById('backupExportButton');
+            if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'جارٍ تجهيز النسخة الاحتياطية...'; }
+            try {
+                if (window.loadFromFirebase && !window.firebaseReady) await window.loadFromFirebase();
+                if (!window.fetchFullBackupDataCloud) throw new Error('خدمة النسخ الاحتياطي السحابي غير جاهزة.');
+                const cloudData = await window.fetchFullBackupDataCloud();
                 const data = {
-                    branches: window.branches,
-                    complaints: window.complaints,
-                    supervisors: window.supervisors,
-                    opsManagers: window.opsManagers,
-                    complaintTypes: window.complaintTypes
+                    backupCreatedAt: new Date().toISOString(),
+                    branches: window.branches || [],
+                    complaints: cloudData.complaints,
+                    talabatComplaints: cloudData.talabatComplaints,
+                    supervisors: window.supervisors || [],
+                    opsManagers: window.opsManagers || [],
+                    complaintTypes: window.complaintTypes || [],
+                    talabatRestaurantMappings: window.talabatRestaurantMappings || []
                 };
                 const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
                 const url = URL.createObjectURL(blob);
@@ -1899,6 +2284,15 @@
                 a.download = `Naif_Backup_${new Date().toISOString().split('T')[0]}.json`;
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1500);
+                alert(`تم إنشاء نسخة احتياطية كاملة من Firebase.
+شكاوى نايف: ${cloudData.complaints.length}
+شكاوى طلبات: ${cloudData.talabatComplaints.length}`);
+            } catch (err) {
+                console.error('Full backup failed:', err);
+                alert(`تعذر إنشاء النسخة الاحتياطية الكاملة من Firebase. لم يتم تنزيل نسخة ناقصة.\n${err.message || err}`);
+            } finally {
+                if (button) { button.disabled = false; if (button.dataset.oldText) button.textContent = button.dataset.oldText; }
+            }
         };
 
         window.importBackup = function(event) {
@@ -1918,7 +2312,12 @@
                             if (parsed.supervisors) window.supervisors = parsed.supervisors;
                             if (parsed.opsManagers) window.opsManagers = parsed.opsManagers;
                             if (parsed.complaintTypes) window.complaintTypes = parsed.complaintTypes;
+                            if (parsed.talabatRestaurantMappings) window.talabatRestaurantMappings = parsed.talabatRestaurantMappings;
                             window.saveDataLocal();
+                            if (Array.isArray(parsed.talabatComplaints) && parsed.talabatComplaints.length && window.saveTalabatComplaintsCloud) {
+                                try { await window.saveTalabatComplaintsCloud(parsed.talabatComplaints); }
+                                catch (talabatRestoreError) { console.warn('Talabat backup restore failed:', talabatRestoreError); alert('تعذر استعادة شكاوى طلبات: ' + (talabatRestoreError.message || talabatRestoreError)); }
+                            }
                             for (const c of backupOnlyComplaints) { try { await window.saveComplaintCloud(c); } catch (err) { console.warn('Backup complaint upload skipped:', c.id, err); } }
                             window.initAppUI();
                             renderComplaintsList();
@@ -3184,6 +3583,416 @@
 
             await savePdfFromReportElements([container], 'شركة_نايف_سجل_الشكاوى.pdf', 'تصدير سجل الشكاوى المسجلة (Landscape)');
         };
-    </script>
+    
+        // --------- Talabat aggregate complaints import, mapping and reporting ---------
+        function normalizeTalabatText(value) {
+            return String(value == null ? '' : value).trim().toLowerCase()
+                .replace(/[\u064B-\u065F\u0670]/g, '')
+                .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+                .replace(/[\u00A0\s\-_,،.()\[\]{}'"`]/g, '');
+        }
+        function talabatEscape(value) {
+            return String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        }
+        function findTalabatMasterBranch(branchName) {
+            const key = normalizeTalabatText(branchName);
+            return (window.branches || []).find(b => normalizeTalabatText(b.name) === key) || null;
+        }
+        function resolveTalabatMapping(mapping) {
+            const branch = findTalabatMasterBranch(mapping.branchName);
+            return { ...mapping, manager: mapping.manager || branch?.manager || '', ops: mapping.ops || branch?.ops || '' };
+        }
+        function resolveTalabatComplaint(row) {
+            const mappings = window.talabatRestaurantMappings || [];
+            const external = normalizeTalabatText(row.externalRestaurant || row.restaurantName || '');
+            const mapping = mappings.find(m => normalizeTalabatText(m.externalName) === external);
+            if (mapping) {
+                const resolved = resolveTalabatMapping(mapping);
+                return { ...row, branchName: resolved.branchName, manager: resolved.manager, ops: resolved.ops, isMapped: true };
+            }
+            const branch = findTalabatMasterBranch(row.branchName || '');
+            if (branch) return { ...row, branchName: branch.name, manager: branch.manager, ops: branch.ops, isMapped: true };
+            return { ...row, branchName: row.branchName || 'غير مربوط', manager: row.manager || 'غير محدد', ops: row.ops || 'غير محدد', isMapped: false };
+        }
+        function talabatHash(text) {
+            let hash1 = 2166136261, hash2 = 2246822519;
+            for (let i = 0; i < text.length; i++) {
+                const code = text.charCodeAt(i);
+                hash1 ^= code; hash1 = Math.imul(hash1, 16777619);
+                hash2 ^= (code + i); hash2 = Math.imul(hash2, 3266489917);
+            }
+            return 'talabat_' + (hash1 >>> 0).toString(16).padStart(8, '0') + (hash2 >>> 0).toString(16).padStart(8, '0');
+        }
+        function talabatDateParts(y, m, d, hh=0, mm=0) {
+            const date = `${String(y).padStart(4,'0')}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+            const time = `${String(hh || 0).padStart(2,'0')}:${String(mm || 0).padStart(2,'0')}`;
+            return { date, deliveredAt: `${date} ${time}` };
+        }
+        function parseTalabatDeliveredAt(value) {
+            if (value instanceof Date && !Number.isNaN(value.getTime())) return talabatDateParts(value.getFullYear(), value.getMonth()+1, value.getDate(), value.getHours(), value.getMinutes());
+            if (typeof value === 'number' && window.XLSX?.SSF?.parse_date_code) {
+                const p = XLSX.SSF.parse_date_code(value);
+                if (p) return talabatDateParts(p.y, p.m, p.d, p.H, p.M);
+            }
+            const text = String(value == null ? '' : value).trim();
+            let m = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[\sT]+(\d{1,2}):(\d{2})(?::\d{2})?)?/);
+            if (m) return talabatDateParts(+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0));
+            m = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T]+(\d{1,2}):(\d{2}))?/);
+            if (m) return talabatDateParts(+m[3], +m[2], +m[1], +(m[4] || 0), +(m[5] || 0));
+            const parsed = new Date(text);
+            if (!Number.isNaN(parsed.getTime())) return talabatDateParts(parsed.getFullYear(), parsed.getMonth()+1, parsed.getDate(), parsed.getHours(), parsed.getMinutes());
+            return null;
+        }
+        function currentLocalDateForTalabat() {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        }
+        function fillTalabatMappingBranchDropdown(selectId, selected='') {
+            const select = document.getElementById(selectId);
+            if (!select) return;
+            select.innerHTML = (window.branches || []).map(b => `<option value="${talabatEscape(b.name)}" ${b.name === selected ? 'selected' : ''}>${talabatEscape(b.name)}</option>`).join('');
+        }
+        function renderTalabatMappingsSettings() {
+            const tbody = document.getElementById('talabatMappingsSettingsTable');
+            if (!tbody) return;
+            fillTalabatMappingBranchDropdown('new_talabat_branch_name', window.branches?.[0]?.name || '');
+            const mappings = window.talabatRestaurantMappings || [];
+            const count = document.getElementById('talabatMappingsCount');
+            if (count) count.textContent = `${mappings.length} اسم`;
+            tbody.innerHTML = mappings.map((raw, idx) => {
+                const m = resolveTalabatMapping(raw);
+                const options = (window.branches || []).map(b => `<option value="${talabatEscape(b.name)}" ${b.name === m.branchName ? 'selected' : ''}>${talabatEscape(b.name)}</option>`).join('');
+                return `<tr>
+                    <td class="p-2"><input id="talabat-map-external-${idx}" value="${talabatEscape(m.externalName)}" class="border rounded p-1.5 w-full min-w-64 text-xs"></td>
+                    <td class="p-2"><select id="talabat-map-branch-${idx}" class="border rounded p-1.5 w-full min-w-48 text-xs">${options}</select></td>
+                    <td class="p-2 font-bold text-blue-900">${talabatEscape(m.manager || '—')}</td>
+                    <td class="p-2 font-bold">${talabatEscape(m.ops || '—')}</td>
+                    <td class="p-2 whitespace-nowrap"><button onclick="saveTalabatMapping(${idx})" class="bg-blue-700 text-white px-2 py-1 rounded ml-1">حفظ</button><button onclick="deleteTalabatMapping(${idx})" class="bg-red-100 text-red-700 px-2 py-1 rounded">حذف</button></td>
+                </tr>`;
+            }).join('') || '<tr><td colspan="5" class="p-4 text-center text-slate-400">لا توجد أسماء ربط.</td></tr>';
+        }
+        window.addTalabatMapping = function(event) {
+            event?.preventDefault();
+            const externalName = document.getElementById('new_talabat_external_name')?.value.trim();
+            const branchName = document.getElementById('new_talabat_branch_name')?.value;
+            if (!externalName || !branchName) return alert('أدخل اسم المطعم في طلبات واختر الاسم العربي الأساسي.');
+            const duplicate = (window.talabatRestaurantMappings || []).find(m => normalizeTalabatText(m.externalName) === normalizeTalabatText(externalName));
+            if (duplicate) return alert('اسم المطعم الخارجي موجود بالفعل. استخدم تعديل الربط الموجود.');
+            const branch = findTalabatMasterBranch(branchName);
+            window.talabatRestaurantMappings.push({ externalName, branchName, manager: branch?.manager || '', ops: branch?.ops || '' });
+            window.saveDataLocal(); renderTalabatMappingsSettings();
+            document.getElementById('new_talabat_external_name').value = '';
+            alert('تمت إضافة ربط اسم المطعم وحفظه في الإعدادات.');
+        };
+        window.saveTalabatMapping = function(index) {
+            const old = window.talabatRestaurantMappings[index];
+            if (!old) return;
+            const externalName = document.getElementById(`talabat-map-external-${index}`).value.trim();
+            const branchName = document.getElementById(`talabat-map-branch-${index}`).value;
+            if (!externalName || !branchName) return alert('اسم المطعم والربط العربي مطلوبان.');
+            const duplicate = window.talabatRestaurantMappings.some((m,i) => i !== index && normalizeTalabatText(m.externalName) === normalizeTalabatText(externalName));
+            if (duplicate) return alert('اسم المطعم الخارجي مستخدم في ربط آخر.');
+            const branch = findTalabatMasterBranch(branchName);
+            window.talabatRestaurantMappings[index] = { externalName, branchName, manager: branch?.manager || '', ops: branch?.ops || '' };
+            window.saveDataLocal(); renderTalabatMappingsSettings();
+            if (!document.getElementById('tab-talabat')?.classList.contains('hidden')) renderTalabatComplaintsPage();
+        };
+        window.deleteTalabatMapping = function(index) {
+            const target = window.talabatRestaurantMappings[index];
+            if (!target || !confirm(`حذف ربط (${target.externalName})؟ لن يتم حذف الشكاوى المستوردة.`)) return;
+            window.talabatRestaurantMappings.splice(index, 1);
+            window.saveDataLocal(); renderTalabatMappingsSettings();
+            if (!document.getElementById('tab-talabat')?.classList.contains('hidden')) renderTalabatComplaintsPage();
+        };
+        window.updateTalabatManagerControls = function() {
+            const isManager = currentUserLevel === 1;
+            const header = document.getElementById('talabatSelectColumnHeader');
+            const button = document.getElementById('deleteSelectedTalabatButton');
+            const counter = document.getElementById('talabatSelectedDeleteCount');
+            if (header) header.classList.toggle('hidden', !isManager);
+            if (button) {
+                button.classList.toggle('hidden', !isManager);
+                button.disabled = !isManager || !(window.talabatSelectedDeleteIds?.size);
+            }
+            if (counter) {
+                counter.classList.toggle('hidden', !isManager);
+                counter.textContent = `${window.talabatSelectedDeleteIds?.size || 0} شكوى محددة`;
+            }
+            document.querySelectorAll('[data-talabat-delete-cell]').forEach(cell => cell.classList.toggle('hidden', !isManager));
+        };
+
+        window.toggleTalabatComplaintSelection = function(input) {
+            if (currentUserLevel !== 1) {
+                if (input) input.checked = false;
+                alert('صلاحية حذف شكاوى طلبات متاحة للمدير فقط.');
+                return;
+            }
+            const id = String(input?.dataset?.rowId || '');
+            if (!id || !id.startsWith('talabat_')) {
+                if (input) input.checked = false;
+                return;
+            }
+            if (input.checked) window.talabatSelectedDeleteIds.add(id);
+            else window.talabatSelectedDeleteIds.delete(id);
+            window.updateTalabatManagerControls();
+        };
+
+        window.clearTalabatSelectedDeletion = function() {
+            window.talabatSelectedDeleteIds.clear();
+            window.updateTalabatManagerControls();
+        };
+
+        function getTalabatPageRange() {
+            let from = document.getElementById('talabat_from')?.value || '';
+            let to = document.getElementById('talabat_to')?.value || '';
+            if (from && to && from > to) [from, to] = [to, from];
+            return { from, to };
+        }
+        window.initTalabatComplaintsPage = function() {
+            const fromEl = document.getElementById('talabat_from');
+            const toEl = document.getElementById('talabat_to');
+            if (fromEl && !fromEl.value) {
+                const now = currentLocalDateForTalabat();
+                fromEl.value = now.slice(0,8) + '01';
+                toEl.value = now;
+            }
+            const customFields = document.getElementById('talabatCustomDateFields');
+            if (customFields) customFields.classList.add('hidden');
+            markActivePeriodPreset('[data-talabat-period-preset]', 'currentMonth');
+            window.applyTalabatComplaintsFilter();
+        };
+        window.applyTalabatPeriodPreset = function(preset) {
+            markActivePeriodPreset('[data-talabat-period-preset]', preset);
+            const customFields = document.getElementById('talabatCustomDateFields');
+            if (preset === 'custom') {
+                if (customFields) customFields.classList.remove('hidden');
+                document.getElementById('talabat_from')?.focus();
+                return;
+            }
+            if (customFields) customFields.classList.add('hidden');
+            const range = getPresetDateRange(preset);
+            const fromEl = document.getElementById('talabat_from');
+            const toEl = document.getElementById('talabat_to');
+            if (fromEl) fromEl.value = range.from;
+            if (toEl) toEl.value = range.to;
+            window.applyTalabatComplaintsFilter();
+        };
+        window.applyTalabatComplaintsFilter = function() {
+            window.clearTalabatSelectedDeletion();
+            const { from, to } = getTalabatPageRange();
+            if (!from || !to) return alert('حدد تاريخ البداية والنهاية لعرض شكاوى الفترة.');
+            const localRows = (() => { try { return JSON.parse(localStorage.getItem('naif_talabat_complaints') || '[]'); } catch(e) { return []; } })();
+            window.talabatComplaints = localRows.filter(x => String(x.date || '') >= from && String(x.date || '') <= to);
+            window.talabatComplaintsCloudError = '';
+            renderTalabatComplaintsPage();
+            const status = document.getElementById('talabatPeriodStatus');
+            if (status) status.textContent = 'جارٍ تحديث بيانات الفترة من قاعدة البيانات المشتركة...';
+            if (window.startTalabatComplaintsRealtime) {
+                const started = window.startTalabatComplaintsRealtime(from, to);
+                if (!started && status) status.textContent = 'تعذر الاتصال بالسحابة حالياً؛ المعروض هو ما سبق حفظه محلياً على هذا الجهاز.';
+            }
+        };
+        window.renderTalabatComplaintsPage = function() {
+            const { from, to } = getTalabatPageRange();
+            const source = (window.talabatComplaints || []).filter(x => (!from || String(x.date || '') >= from) && (!to || String(x.date || '') <= to));
+            const rows = source.map(resolveTalabatComplaint).sort((a,b) => String(b.deliveredAt || '').localeCompare(String(a.deliveredAt || '')));
+            const managerSelect = document.getElementById('talabat_manager_filter');
+            const previousManager = managerSelect?.value || '';
+            const managers = Array.from(new Set(rows.map(r => r.manager).filter(m => m && m !== 'غير محدد'))).sort((a,b) => a.localeCompare(b,'ar'));
+            if (managerSelect) {
+                managerSelect.innerHTML = '<option value="">كل المشرفين</option>' + managers.map(m => `<option value="${talabatEscape(m)}">${talabatEscape(m)}</option>`).join('');
+                managerSelect.value = managers.includes(previousManager) ? previousManager : '';
+            }
+            const selectedManager = managerSelect?.value || '';
+            const shown = selectedManager ? rows.filter(r => r.manager === selectedManager) : rows;
+            const branchNames = new Set(shown.filter(r=>r.isMapped).map(r=>r.branchName));
+            const unmapped = Array.from(new Set(shown.filter(r=>!r.isMapped).map(r=>r.externalRestaurant || 'اسم غير معروف'))).sort((a,b)=>a.localeCompare(b));
+            const totalEl = document.getElementById('talabat_total_count'); if (totalEl) totalEl.textContent = shown.length.toLocaleString('en-US');
+            const branchEl = document.getElementById('talabat_branch_count'); if (branchEl) branchEl.textContent = branchNames.size.toLocaleString('en-US');
+            const unmappedEl = document.getElementById('talabat_unmapped_count'); if (unmappedEl) unmappedEl.textContent = unmapped.length.toLocaleString('en-US');
+            const countEl = document.getElementById('talabatDetailsCount'); if (countEl) countEl.textContent = `${shown.length.toLocaleString('en-US')} شكوى`;
+            const tbody = document.getElementById('talabatComplaintsTable');
+            const canDeleteTalabat = currentUserLevel === 1;
+            if (tbody) tbody.innerHTML = shown.map((r,i) => {
+                const rowId = String(r.id || '');
+                const isSelected = window.talabatSelectedDeleteIds.has(rowId);
+                return `<tr class="${i%2?'bg-slate-50':''}">
+                    <td data-talabat-delete-cell class="p-2 text-center ${canDeleteTalabat ? '' : 'hidden'}">${canDeleteTalabat && rowId.startsWith('talabat_') ? `<input type="checkbox" class="w-4 h-4 accent-red-700 cursor-pointer" data-row-id="${talabatEscape(rowId)}" onchange="toggleTalabatComplaintSelection(this)" ${isSelected ? 'checked' : ''} aria-label="تحديد الشكوى للحذف">` : ''}</td>
+                    <td class="p-2 text-center">${i+1}</td><td class="p-2 whitespace-nowrap" dir="ltr">${talabatEscape(r.date || String(r.deliveredAt || '').slice(0,10))}</td>
+                    <td class="p-2 font-bold" dir="ltr">${talabatEscape(r.orderNo || '')}</td><td class="p-2" dir="ltr">${talabatEscape(r.externalRestaurant || '')}</td>
+                    <td class="p-2 font-bold">${talabatEscape(r.branchName)}</td><td class="p-2">${talabatEscape(r.manager)}</td><td class="p-2">${talabatEscape(r.ops)}</td><td class="p-2 whitespace-normal min-w-48">${talabatEscape(r.reason || '')}</td>
+                </tr>`;
+            }).join('') || `<tr><td colspan="9" class="p-5 text-center text-slate-400">لا توجد شكاوى في الفترة المحددة.</td></tr>`;
+            window.updateTalabatManagerControls();
+            const summary = document.getElementById('talabatManagerSummary');
+            if (summary) {
+                const counts = new Map(); shown.forEach(r => counts.set(r.manager || 'غير محدد', (counts.get(r.manager || 'غير محدد') || 0) + 1));
+                const entries = Array.from(counts.entries()).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0],'ar'));
+                summary.innerHTML = entries.map(([manager,count]) => `<tr><td class="p-2 font-bold">${talabatEscape(manager)}</td><td class="p-2 text-center font-black">${count}</td></tr>`).join('') || '<tr><td colspan="2" class="p-3 text-center text-slate-400">لا توجد بيانات</td></tr>';
+            }
+            const unmappedBox = document.getElementById('talabatUnmappedNames');
+            if (unmappedBox) unmappedBox.innerHTML = unmapped.length ? `<div class="font-bold mb-1">أسماء تحتاج إلى إضافتها في الإعدادات:</div><div>${unmapped.map(talabatEscape).join('<br>')}</div>` : '';
+            const periodStatus = document.getElementById('talabatPeriodStatus');
+            if (periodStatus) {
+                if (window.talabatComplaintsCloudError) periodStatus.textContent = window.talabatComplaintsCloudError;
+                else periodStatus.textContent = `الفترة من ${from || '—'} إلى ${to || '—'} | البيانات المعروضة من السجلات المحملة لهذه الفترة.`;
+            }
+        };
+        window.deleteSelectedTalabatComplaints = function() {
+            if (currentUserLevel !== 1) {
+                alert('صلاحية حذف شكاوى طلبات متاحة للمدير فقط.');
+                return;
+            }
+            const selectedIds = Array.from(window.talabatSelectedDeleteIds || []).filter(id => String(id).startsWith('talabat_'));
+            if (!selectedIds.length) {
+                alert('حدد الشكاوى التي تريد حذفها أولاً.');
+                return;
+            }
+            window.verifyPassword(async () => {
+                if (currentUserLevel !== 1) {
+                    alert('هذا الإجراء متاح للمدير فقط.');
+                    return;
+                }
+                const committedIds = [];
+                const status = document.getElementById('talabatImportStatus');
+                try {
+                    if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بقاعدة البيانات. لم يتم حذف أي سجل.');
+                    const loadedIds = new Set((window.talabatComplaints || []).map(row => String(row.id)));
+                    const safeIds = selectedIds.filter(id => loadedIds.has(id));
+                    if (!safeIds.length) throw new Error('السجلات المحددة لم تعد ضمن البيانات المحملة. حدّث الفترة ثم حدد الشكاوى مرة أخرى.');
+                    if (!confirm(`سيتم حذف ${safeIds.length.toLocaleString('en-US')} شكوى محددة فقط من شكاوى Excel. لن يتم حذف أي شكوى أخرى. هل تريد المتابعة؟`)) {
+                        if (status) status.textContent = 'تم إلغاء الحذف.';
+                        return;
+                    }
+                    let deletedCount = 0;
+                    for (let offset = 0; offset < safeIds.length; offset += 450) {
+                        const chunk = safeIds.slice(offset, offset + 450);
+                        const batch = writeBatch(db);
+                        chunk.forEach(id => batch.delete(doc(db, 'talabat_complaints', id)));
+                        await batch.commit();
+                        chunk.forEach(id => committedIds.push(id));
+                        deletedCount += chunk.length;
+                        if (status) status.textContent = `تم حذف ${deletedCount.toLocaleString('en-US')} من ${safeIds.length.toLocaleString('en-US')} شكوى محددة...`;
+                    }
+                    const deletedSet = new Set(committedIds.map(String));
+                    const cache = (() => { try { return JSON.parse(localStorage.getItem('naif_talabat_complaints') || '[]'); } catch (_) { return []; } })();
+                    const remaining = cache.filter(row => !deletedSet.has(String(row.id)));
+                    try { localStorage.setItem('naif_talabat_complaints', JSON.stringify(remaining)); } catch (_) {}
+                    window.talabatComplaints = (window.talabatComplaints || []).filter(row => !deletedSet.has(String(row.id)));
+                    window.clearTalabatSelectedDeletion();
+                    window.renderTalabatComplaintsPage();
+                    if (status) status.textContent = `تم حذف ${deletedCount.toLocaleString('en-US')} شكوى محددة بنجاح.`;
+                    alert(`تم حذف ${deletedCount.toLocaleString('en-US')} شكوى محددة من Excel بنجاح.`);
+                } catch (err) {
+                    console.error('Delete selected Talabat complaints failed:', err);
+                    if (committedIds.length) {
+                        const deletedSet = new Set(committedIds.map(String));
+                        try {
+                            const cache = JSON.parse(localStorage.getItem('naif_talabat_complaints') || '[]');
+                            localStorage.setItem('naif_talabat_complaints', JSON.stringify(cache.filter(row => !deletedSet.has(String(row.id)))));
+                        } catch (_) {}
+                        window.talabatComplaints = (window.talabatComplaints || []).filter(row => !deletedSet.has(String(row.id)));
+                        window.clearTalabatSelectedDeletion();
+                        window.renderTalabatComplaintsPage();
+                    }
+                    if (status) status.textContent = `تعذر إكمال الحذف. تم تأكيد حذف ${committedIds.length} سجل قبل الخطأ: ${err.message || err}`;
+                    alert(`تعذر إكمال الحذف. تم حذف ${committedIds.length} سجل بنجاح قبل الخطأ.\n${err.message || err}`);
+                }
+            });
+        };
+
+        window.importTalabatComplaintsFile = async function() {
+            const input = document.getElementById('talabatComplaintsFile');
+            const file = input?.files?.[0];
+            const status = document.getElementById('talabatImportStatus');
+            if (!file) return;
+            if (!window.XLSX) { if (status) status.textContent = 'مكتبة قراءة Excel غير متاحة. تحقق من اتصال الإنترنت ثم أعد المحاولة.'; return; }
+            if (!window.saveTalabatComplaintsCloud) { if (status) status.textContent = 'خدمة حفظ الشكاوى غير جاهزة.'; return; }
+            if (!confirm(`سيتم استيراد الشكاوى من الملف (${file.name}) وحفظها في قاعدة البيانات المشتركة. هل تريد المتابعة؟`)) { input.value=''; return; }
+            if (status) status.textContent = 'جارٍ قراءة ملف Excel والتحقق من الأعمدة...';
+            try {
+                const buffer = await file.arrayBuffer();
+                const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+                const sheetName = workbook.SheetNames[0];
+                if (!sheetName) throw new Error('الملف لا يحتوي على ورقة بيانات.');
+                const matrix = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, raw: true, defval: '' });
+                const headerKey = v => normalizeTalabatText(v).replace(/[^a-z0-9\u0600-\u06ff]/g, '');
+                let headerIndex = -1, columnMap = {};
+                for (let ri=0; ri<Math.min(matrix.length, 20); ri++) {
+                    const headers = matrix[ri].map(headerKey);
+                    const find = keys => { const normalized = keys.map(headerKey); return headers.findIndex(h => normalized.includes(h)); };
+                    const candidate = {
+                        restaurant: find(['restaurantname','restaurant','اسم المطعم','المطعم']),
+                        delivered: find(['deliveredat','تاريخالتوصيل','التسليمفي','تاريخالتسليم']),
+                        reason: find(['سببالشكوى','complaintreason','reason','remarks','السبب']),
+                        order: find(['رقمالطلب','ordernumber','orderno','orderid','order']),
+                        complaintFlag: find(['هلتوجدشكوى','هلتوجدشكوي','hascomplaint','iscomplaint','complaintflag'])
+                    };
+                    if (candidate.restaurant >= 0 && candidate.delivered >= 0 && candidate.reason >= 0 && candidate.order >= 0) { headerIndex=ri; columnMap=candidate; break; }
+                }
+                if (headerIndex < 0) throw new Error('لم يتم العثور على الأعمدة المطلوبة: Restaurant name وDelivered at وسبب الشكوى ورقم الطلب.');
+                const mappingMap = new Map((window.talabatRestaurantMappings || []).map(m => [normalizeTalabatText(m.externalName), resolveTalabatMapping(m)]));
+                const unique = new Map(); let invalidDate=0, blankRows=0, unmappedRows=0, nonComplaintRows=0;
+                const isPositiveComplaint = value => ['نعم','yes','y','true','1','ن'].includes(normalizeTalabatText(value));
+                for (let ri=headerIndex+1; ri<matrix.length; ri++) {
+                    const row = matrix[ri] || [];
+                    const externalRestaurant = String(row[columnMap.restaurant] ?? '').trim();
+                    const reason = String(row[columnMap.reason] ?? '').trim();
+                    const orderNo = String(row[columnMap.order] ?? '').trim();
+                    const complaintFlag = columnMap.complaintFlag >= 0 ? String(row[columnMap.complaintFlag] ?? '').trim() : '';
+                    if (!externalRestaurant && !reason && !orderNo && !complaintFlag) { blankRows++; continue; }
+                    // Talabat exports every delivered order, not only complaints. When the
+                    // complaint indicator exists, import only rows explicitly marked نعم/Yes.
+                    // For older sheets without that column, require a non-empty reason.
+                    const isComplaint = columnMap.complaintFlag >= 0 ? isPositiveComplaint(complaintFlag) : Boolean(reason);
+                    if (!isComplaint) { nonComplaintRows++; continue; }
+                    const dateParts = parseTalabatDeliveredAt(row[columnMap.delivered]);
+                    if (!externalRestaurant || !dateParts) { invalidDate++; continue; }
+                    const mapping = mappingMap.get(normalizeTalabatText(externalRestaurant));
+                    if (!mapping) unmappedRows++;
+                    const signature = [orderNo, dateParts.deliveredAt, normalizeTalabatText(externalRestaurant), normalizeTalabatText(reason)].join('|');
+                    const id = talabatHash(signature || `${file.name}|${ri}`);
+                    unique.set(id, {
+                        id, source: 'طلبات', date: dateParts.date, deliveredAt: dateParts.deliveredAt,
+                        externalRestaurant, branchName: mapping?.branchName || '', manager: mapping?.manager || '', ops: mapping?.ops || '',
+                        reason, orderNo, importFile: file.name, importedAtClient: new Date().toISOString()
+                    });
+                }
+                const records = Array.from(unique.values());
+                if (!records.length) throw new Error('لم يتم العثور على شكاوى صالحة. عند وجود عمود «هل توجد شكوى؟» يجب أن تكون قيمته «نعم»، مع توفر المطعم وتاريخ Delivered at.');
+                const saved = await window.saveTalabatComplaintsCloud(records);
+                // Append the new file to the existing local collection; stable IDs prevent duplicates.
+                const cache = (() => { try { return JSON.parse(localStorage.getItem('naif_talabat_complaints') || '[]'); } catch(e) { return []; } })();
+                const cacheMap = new Map(cache.map(x => [String(x.id), x]));
+                records.forEach(x => cacheMap.set(String(x.id), x));
+                const mergedRecords = Array.from(cacheMap.values());
+                try { localStorage.setItem('naif_talabat_complaints', JSON.stringify(mergedRecords)); } catch(e) {}
+                // Show the full combined date span, not only the latest file's dates.
+                const allDates = mergedRecords.map(x => String(x.date || x.deliveredAt || '').slice(0,10)).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
+                if (allDates.length) {
+                    document.getElementById('talabat_from').value = allDates[0];
+                    document.getElementById('talabat_to').value = allDates[allDates.length - 1];
+                    markActivePeriodPreset('[data-talabat-period-preset]', 'custom');
+                    const customFields = document.getElementById('talabatCustomDateFields');
+                    if (customFields) customFields.classList.remove('hidden');
+                    applyTalabatComplaintsFilter();
+                }
+                const inputStatus = document.getElementById('talabatImportStatus');
+                if (inputStatus) inputStatus.textContent = `تم حفظ ${saved} شكوى جديدة أو محدثة مع الاحتفاظ بالسجلات السابقة. تم تجاهل ${nonComplaintRows} طلباً لا يحتوي على شكوى. صفوف غير مكتملة: ${invalidDate}. أسماء غير مربوطة: ${unmappedRows}.`;
+                input.value = '';
+                alert(`اكتمل استيراد الملف وإضافة ${saved} شكوى جديدة أو محدثة. تم الاحتفاظ بجميع السجلات السابقة.\nتم تجاهل ${nonComplaintRows} طلباً لا يحتوي على شكوى.\nأسماء غير مربوطة: ${unmappedRows}.`);
+            } catch (err) {
+                console.error('Talabat import failed:', err);
+                const el = document.getElementById('talabatImportStatus');
+                if (el) el.textContent = `فشل الاستيراد: ${err.message || err}. لم يتم اعتبار الملف مستورداً بالكامل.`;
+                const firebaseCode = err?.code || (String(err?.message || '').match(/Firebase: ([a-z-]+)/i)?.[1] || 'غير محدد');
+                const ruleHint = firebaseCode === 'permission-denied'
+                    ? '\n\nقواعد Firestore: اسم المجموعة الصحيح هو talabat_complaints. أضف قاعدة read/write لهذه المجموعة فقط، ولا تستبدل بقية قواعد المشروع.'
+                    : '';
+                alert(`تعذر استيراد ملف الشكاوى:\n${err.message || err}\nرمز Firebase: ${firebaseCode}${ruleHint}\n\nيمكن إعادة المحاولة بالملف نفسه؛ معرفات السجلات ثابتة، لذلك لا تُنشأ نسخ مكررة عند إعادة الاستيراد.`);
+            }
+        };
+
+</script>
 </body>
 </html>
