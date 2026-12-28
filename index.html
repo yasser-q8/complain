@@ -871,6 +871,13 @@
             }
             return committed;
         };
+        // الحذف يتم هنا لأن دوال Firestore وحالة الاتصال غير متاحة خارج هذا الجزء.
+        window.deleteTalabatComplaintsCloud = async function(ids) {
+            if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بقاعدة البيانات. لم يتم حذف أي سجل.');
+            const batch = writeBatch(db);
+            ids.forEach(id => batch.delete(doc(db, 'talabat_complaints', id)));
+            await batch.commit();
+        };
         window.stopTalabatComplaintsRealtime = function() {
             if (stopTalabatComplaintsListener) stopTalabatComplaintsListener();
             stopTalabatComplaintsListener = null;
@@ -3856,7 +3863,6 @@
                 const committedIds = [];
                 const status = document.getElementById('talabatImportStatus');
                 try {
-                    if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بقاعدة البيانات. لم يتم حذف أي سجل.');
                     const loadedIds = new Set((window.talabatComplaints || []).map(row => String(row.id)));
                     const safeIds = selectedIds.filter(id => loadedIds.has(id));
                     if (!safeIds.length) throw new Error('السجلات المحددة لم تعد ضمن البيانات المحملة. حدّث الفترة ثم حدد الشكاوى مرة أخرى.');
@@ -3867,9 +3873,7 @@
                     let deletedCount = 0;
                     for (let offset = 0; offset < safeIds.length; offset += 450) {
                         const chunk = safeIds.slice(offset, offset + 450);
-                        const batch = writeBatch(db);
-                        chunk.forEach(id => batch.delete(doc(db, 'talabat_complaints', id)));
-                        await batch.commit();
+                        await window.deleteTalabatComplaintsCloud(chunk);
                         chunk.forEach(id => committedIds.push(id));
                         deletedCount += chunk.length;
                         if (status) status.textContent = `تم حذف ${deletedCount.toLocaleString('en-US')} من ${safeIds.length.toLocaleString('en-US')} شكوى محددة...`;
