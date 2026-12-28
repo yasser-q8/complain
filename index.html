@@ -1197,7 +1197,95 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
             return firebaseStartupPromise;
         };
         if (window._systemLoginActive) window.loadFromFirebase();
-    </script>
+    
+// ===== حفظ شكاوى طلبات وكيتا على الجهاز: لا يُقرأ من Firebase إلا الأيام التي تغيرت =====
+const verRef = () => doc(db, 'settings', 'data_versions');
+const mem = new Map();
+const idb = () => new Promise((ok, no) => { const r = indexedDB.open('naif_day_cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('days'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+async function cacheOp(mode, fn) {
+  try { const d = await idb(); return await new Promise((ok, no) => { const t = d.transaction('days', mode), r = fn(t.objectStore('days')); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); }); }
+  catch (_) { return undefined; }
+}
+const getDay = async k => mem.get(k) || await cacheOp('readonly', s => s.get(k));
+const putDay = async (k, v) => { mem.set(k, v); await cacheOp('readwrite', s => s.put(v, k)); };
+function daysBetween(from, to) {
+  if (from > to) [from, to] = [to, from];
+  const out = [];
+  for (let t = Date.parse(from + 'T00:00:00Z'); t <= Date.parse(to + 'T00:00:00Z'); t += 86400000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+window.dropDayCache = async function(kind, from, to) {
+  for (const day of daysBetween(from, to)) { mem.delete(kind + day); await cacheOp('readwrite', s => s.delete(kind + day)); }
+};
+async function cachedRange(kind, from, to) {
+  if (window.firebaseStartupPromise) await window.firebaseStartupPromise;
+  if (!cloudReady) throw new Error('لم يكتمل الاتصال بقاعدة البيانات.');
+  const snap = await getDoc(verRef()), ver = snap.exists() ? snap.data() : {};
+  const stamp = day => `${ver[kind + 'All'] || 0}|${ver[kind]?.[day] || 0}`;
+  const rows = [], missing = [];
+  for (const day of daysBetween(from, to)) {
+    const hit = await getDay(kind + day);
+    if (hit && hit.stamp === stamp(day)) rows.push(...hit.rows); else missing.push(day);
+  }
+  // نجمع الأيام المتتالية الناقصة في استعلام واحد
+  for (let i = 0; i < missing.length;) {
+    let j = i;
+    while (j + 1 < missing.length && Date.parse(missing[j + 1]) - Date.parse(missing[j]) === 86400000) j++;
+    const res = await getDocsFromServer(query(collection(db, kind + '_complaints'), where('date', '>=', missing[i]), where('date', '<=', missing[j])));
+    const got = res.docs.map(d => { const x = { ...d.data(), id: d.id }; delete x.updatedAt; return x; });
+    for (const day of missing.slice(i, j + 1)) await putDay(kind + day, { stamp: stamp(day), rows: got.filter(x => x.date === day) });
+    rows.push(...got); i = j + 1;
+  }
+  return rows;
+}
+window.fetchTalabatRangeCloud = (from, to) => cachedRange('talabat', from, to);
+window.fetchKeetaRangeCloud = (from, to) => cachedRange('keeta', from, to);
+// بعد أي حفظ أو حذف نعلّم الأيام المتغيرة حتى تعيد الأجهزة الأخرى قراءتها
+async function bump(kind, days) {
+  const now = Date.now(), list = Array.from(new Set(days.filter(Boolean)));
+  const data = list.length ? { [kind]: Object.fromEntries(list.map(d => [d, now])) } : { [kind + 'All']: now };
+  try { await setDoc(verRef(), data, { merge: true }); } catch (e) { console.warn('data_versions:', e); }
+}
+async function daysOfIds(kind, ids) {
+  const wanted = new Set(ids.map(String)), found = [];
+  const keys = (await cacheOp('readonly', s => s.getAllKeys())) || Array.from(mem.keys());
+  for (const k of keys.filter(k => String(k).startsWith(kind))) {
+    for (const r of (await getDay(k))?.rows || []) if (wanted.delete(String(r.id))) found.push(r.date);
+  }
+  return wanted.size ? [] : found; // معرّف غير معروف: نحدّث الكل
+}
+function tracked(name, kind, daysFor) {
+  const original = window[name];
+  window[name] = async function(arg) {
+    const days = await daysFor(arg);
+    try { return await original.apply(this, arguments); } finally { await bump(kind, days); }
+  };
+}
+tracked('saveTalabatComplaintsCloud', 'talabat', rows => (rows || []).map(r => r.date));
+tracked('saveKeetaCloud', 'keeta', rows => rows.map(r => r.date));
+tracked('deleteTalabatComplaintsCloud', 'talabat', ids => daysOfIds('talabat', ids));
+tracked('deleteKeetaCloud', 'keeta', id => daysOfIds('keeta', [id]));
+// صفحة شكاوى طلبات: قراءة واحدة من الذاكرة بدل المتابعة المستمرة
+let talabatToken = 0;
+window.stopTalabatComplaintsRealtime = () => { talabatToken++; };
+window.startTalabatComplaintsRealtime = function(from, to) {
+  if (!cloudReady) return false;
+  const mine = ++talabatToken;
+  const say = t => { const e = document.getElementById('talabatPeriodStatus'); if (e) e.textContent = t; };
+  cachedRange('talabat', from, to).then(rows => {
+    if (mine !== talabatToken) return;
+    window.talabatComplaints = rows.sort((a, b) => String(b.deliveredAt || '').localeCompare(String(a.deliveredAt || '')));
+    try {
+      const old = JSON.parse(localStorage.getItem('naif_talabat_complaints') || '[]').filter(x => !(x.date >= from && x.date <= to));
+      localStorage.setItem('naif_talabat_complaints', JSON.stringify([...old, ...rows]));
+    } catch (e) { console.warn(e); }
+    window.talabatComplaintsCloudError = '';
+    window.renderTalabatComplaintsPage();
+    say(`بيانات الفترة من ${from} إلى ${to}.`);
+  }).catch(err => { if (mine === talabatToken) say('تعذر تحميل شكاوى طلبات: ' + (err.code || err.message)); });
+  return true;
+};
+</script>
 
     <script>
         const defaultBranches = [
@@ -3798,19 +3886,9 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
             return { from, to };
         }
         window.initTalabatComplaintsPage = function() {
-            const fromEl = document.getElementById('talabat_from');
-            const toEl = document.getElementById('talabat_to');
-            if (fromEl && !fromEl.value) {
-                const now = currentLocalDateForTalabat();
-                fromEl.value = now.slice(0,8) + '01';
-                toEl.value = now;
-            }
-            const customFields = document.getElementById('talabatCustomDateFields');
-            if (customFields) customFields.classList.add('hidden');
-            markActivePeriodPreset('[data-talabat-period-preset]', 'currentMonth');
-            window.applyTalabatComplaintsFilter();
-        };
-        window.applyTalabatPeriodPreset = function(preset) {
+  window.applyTalabatPeriodPreset('yesterday');
+};
+window.applyTalabatPeriodPreset = function(preset) {
             markActivePeriodPreset('[data-talabat-period-preset]', preset);
             const customFields = document.getElementById('talabatCustomDateFields');
             if (preset === 'custom') {
@@ -4014,7 +4092,7 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
                 const mergedRecords = Array.from(cacheMap.values());
                 try { localStorage.setItem('naif_talabat_complaints', JSON.stringify(mergedRecords)); } catch(e) {}
                 // Show the full combined date span, not only the latest file's dates.
-                const allDates = mergedRecords.map(x => String(x.date || x.deliveredAt || '').slice(0,10)).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
+                const allDates = records.map(x => String(x.date || x.deliveredAt || '').slice(0,10)).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
                 if (allDates.length) {
                     document.getElementById('talabat_from').value = allDates[0];
                     document.getElementById('talabat_to').value = allDates[allDates.length - 1];
@@ -4383,7 +4461,7 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
       reasons: classify(String(row.review || '')), ref: row.storeId || row.orderNo || '', details: row.review || '' };
   }
   let keetaRows = [], keetaRequest = 0;
-  el('btn-talabat').insertAdjacentHTML('afterend', `<button onclick="showTab('keeta');loadKeeta()" id="btn-keeta" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-motorcycle ml-1"></i> شكاوى كيتا</button>`);
+  el('btn-talabat').insertAdjacentHTML('afterend', `<button onclick="showTab('keeta');openYesterday('kt');loadKeeta()" id="btn-keeta" class="nav-btn bg-red-900 text-white rounded-lg"><i class="fa-solid fa-motorcycle ml-1"></i> شكاوى كيتا</button>`);
   const today = localDateString(new Date());
   el('tab-talabat').insertAdjacentHTML('afterend', `<section id="tab-keeta" class="hidden space-y-4">
     <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
@@ -4495,7 +4573,7 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
       <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
         <h2 class="text-base font-extrabold text-slate-800">تقارير شكاوى ${name}</h2>
         <div class="flex flex-wrap items-end gap-3">
-          <label class="text-xs font-bold text-slate-600">نوع التقرير<br><select id="${p}type" class="${field}">${typeOptions}</select></label>
+          <label class="text-xs font-bold text-slate-600">نوع التقرير<br><select id="${p}type" class="${field}"><option value="">— اختر التقرير —</option>${typeOptions}</select></label>
           <label class="text-xs font-bold text-slate-600">الفترة<br><select id="${p}preset" class="${field}"><option value="currentMonth">الشهر الحالي</option><option value="yesterday">أمس</option><option value="today">اليوم</option><option value="last7">آخر 7 أيام</option><option value="previousMonth">الشهر السابق</option><option value="custom">فترة مخصصة</option></select></label>
           <label class="text-xs font-bold text-slate-600">من<br><input type="date" id="${p}from" class="${field}"></label>
           <label class="text-xs font-bold text-slate-600">إلى<br><input type="date" id="${p}to" class="${field}"></label>
@@ -4504,9 +4582,10 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
         </div><div id="${p}status" class="text-xs text-slate-600"></div>
       </div>
       <div class="bg-slate-300 p-4 rounded-xl overflow-auto"><div id="${p}box"></div></div></section>`);
-    let all = [], report = null, request = 0;
+    let all = [], report = null, request = 0, loaded = false;
     el(p + 'from').value = today.slice(0, 8) + '01'; el(p + 'to').value = today;
     function render() {
+      if (!el(p + 'type').value) return;
       const names = Array.from(new Set(all.map(r => r.manager)));
       const previous = el(p + 'manager').value;
       el(p + 'manager').innerHTML = '<option value="">كل المشرفين</option>' + names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
@@ -4519,22 +4598,50 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
     }
     async function refresh() {
       const mine = ++request;
-      report = null; el(p + 'box').innerHTML = ''; el(p + 'status').textContent = 'جارٍ التحميل...';
+      report = null; loaded = false; all = []; el(p + 'box').innerHTML = '';
+      if (!el(p + 'type').value) { el(p + 'status').textContent = 'حدد الفترة ثم اختر التقرير من القائمة.'; return; }
+      el(p + 'status').textContent = 'جارٍ التحميل...';
       try {
         const rows = await load(el(p + 'from').value, el(p + 'to').value);
         if (mine !== request) return;
-        all = rows; render();
+        all = rows; loaded = true; render();
       } catch (err) { if (mine === request) el(p + 'status').textContent = 'تعذر تحميل التقرير: ' + (err.message || err.code); }
     }
-    el('btn-' + key).onclick = () => { showTab(key); refresh(); };
+    el(p + 'preset').reload = refresh;
+    el('btn-' + key).onclick = () => { showTab(key); openYesterday(key); el(p + 'type').value = ''; refresh(); };
     el(p + 'preset').onchange = () => { const v = el(p + 'preset').value; if (v === 'custom') return; const r = getPresetDateRange(v); el(p + 'from').value = r.from; el(p + 'to').value = r.to; refresh(); };
     el(p + 'from').onchange = el(p + 'to').onchange = () => { el(p + 'preset').value = 'custom'; refresh(); };
-    el(p + 'type').onchange = el(p + 'manager').onchange = () => { if (report) render(); };
+    el(p + 'type').onchange = () => { if (loaded && el(p + 'type').value) render(); else refresh(); };
+    el(p + 'manager').onchange = () => { if (loaded) render(); };
     el(key + '_pdf').onclick = () => exportPdf(el(p + 'box'), report);
     el(key + '_xlsx').onclick = e => exportExcel(report, e.currentTarget);
   }
   reportsPage('treports', 'طلبات', 'btn-keeta', async (f, t) => (await window.fetchTalabatRangeCloud(f, t)).map(fromTalabat));
   reportsPage('kreports', 'كيتا', 'btn-treports', async (f, t) => (await window.fetchKeetaRangeCloud(f, t)).map(fromKeeta));
+
+  // أمس هو الافتراضي، وزر تحديث يعيد قراءة الفترة المعروضة من Firebase
+  window.openYesterday = p => {
+    const r = getPresetDateRange('yesterday'), select = el(p + '_preset');
+    select.value = 'yesterday'; el(p + '_from').value = r.from; el(p + '_to').value = r.to;
+    if (select.syncButtons) select.syncButtons();
+  };
+  ['kt', 'treports', 'kreports'].forEach(openYesterday);
+  el('un_from').value = el('un_to').value = getPresetDateRange('yesterday').from;
+  [['talabat', 'talabatPeriodStatus'], ['kt', 'kt_status'], ['treports', 'treports_status'], ['kreports', 'kreports_status']].forEach(([p, id]) => {
+    el(id).insertAdjacentHTML('beforebegin', `<button type="button" data-refresh="${p}" class="bg-slate-800 text-white font-bold px-4 py-2 rounded-lg text-sm"><i class="fa-solid fa-rotate ml-1"></i> تحديث من قاعدة البيانات</button>`);
+  });
+  document.addEventListener('click', async e => {
+    const button = e.target.closest && e.target.closest('[data-refresh]');
+    if (!button) return;
+    const p = button.dataset.refresh, kind = p === 'kt' || p === 'kreports' ? 'keeta' : 'talabat';
+    button.disabled = true;
+    try {
+      await window.dropDayCache(kind, el((p === 'kt' ? 'kt' : p) + '_from').value, el((p === 'kt' ? 'kt' : p) + '_to').value);
+      if (p === 'talabat') window.applyTalabatComplaintsFilter();
+      else if (p === 'kt') await loadKeeta();
+      else await el(p + '_preset').reload();
+    } finally { button.disabled = false; }
+  });
 
   // 5) أزرار الفترات بدل القائمة المنسدلة
   ['kt', 'treports', 'kreports'].forEach(p => {
@@ -4557,12 +4664,13 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
     el(p + '_from').addEventListener('change', sync);
     el(p + '_to').addEventListener('change', sync);
     if (p === 'kt') { const load = window.loadKeeta; window.loadKeeta = async () => { sync(); return load(); }; }
+    select.syncButtons = sync;
     sync();
   });
-  // 6) قفل صفحات التقارير: كلمة المرور مرة واحدة على كل جهاز مصرح له
+  // 6) قفل صفحات التقارير: كلمة المرور مطلوبة في كل مرة
   const REPORTS_PASSWORD = '8520', REPORTS_KEY = 'naif_reports_device';
-  let reportsAllowed = false;
-  try { reportsAllowed = localStorage.getItem(REPORTS_KEY) === REPORTS_PASSWORD; } catch (_) {}
+  let reportsAllowed = false; // تصريح لفتحة واحدة فقط
+  try { localStorage.removeItem(REPORTS_KEY); } catch (_) {}
   function openReportsLock(button) {
     if (document.getElementById('reportsLock')) return;
     const overlay = document.createElement('div');
@@ -4588,13 +4696,13 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
         input.value = ''; input.focus(); return;
       }
       reportsAllowed = true;
-      try { localStorage.setItem(REPORTS_KEY, REPORTS_PASSWORD); } catch (_) {}
       overlay.remove(); button.click();
     };
   }
   document.addEventListener('click', e => {
     const button = e.target.closest && e.target.closest('#btn-reports, #btn-treports, #btn-kreports, #btn-unified, #btn-talabat, #btn-keeta');
-    if (!button || reportsAllowed) return;
+    if (!button) return;
+    if (reportsAllowed) { reportsAllowed = false; return; }
     e.preventDefault(); e.stopImmediatePropagation();
     openReportsLock(button);
   }, true);
