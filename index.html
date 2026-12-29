@@ -142,6 +142,11 @@
 #branchDropdown > div span { font-size: 90% !important; }
 </style>
 <style>#btn-entry{--nav:#047857}#btn-reports{--nav:#1d4ed8}#btn-list{--nav:#6d28d9}#btn-talabat{--nav:#c2410c}#btn-keeta{--nav:#0f766e}#btn-treports{--nav:#be185d}#btn-kreports{--nav:#0369a1}#btn-unified{--nav:#4338ca}#btn-settings{--nav:#475569}.nav-btn[id]{background:var(--nav)!important;color:#fff!important;border:2px solid rgba(255,255,255,.55)}.nav-btn[id].bg-yellow-500{background:#facc15!important;color:#0f172a!important;border-color:#fff;box-shadow:0 0 0 3px #0f172a!important}</style>
+<style>.num-cell{font-size:14px!important;font-weight:800!important}
+.details-col{width:28%!important;max-width:300px!important;min-width:0!important;white-space:normal!important;overflow-wrap:anywhere;line-height:1.6}
+.pdf-export-root table{width:100%!important;min-width:0!important}
+.pdf-export-root th,.pdf-export-root td{white-space:normal!important;overflow-wrap:anywhere}
+.pdf-export-root .num-cell{font-size:15px!important}</style>
 </head>
 <body>
 
@@ -180,7 +185,7 @@
                 <img src="https://i.postimg.cc/NM2zJWZD/NAIF-LOGO.jpg" alt="شركة نايف للأغذية" class="h-12 w-12 rounded-full border-2 border-white shadow">
                 <div>
                     <h1 class="text-xl font-extrabold">شركة نايف للأغذية</h1>
-                    <p class="text-xs text-red-100">نظام إدارة وتتبع شكاوى العملاء (وضع الحفظ الاقتصادي)</p>
+                    <p class="text-xs text-red-100">نظام إدارة وتتبع شكاوى العملاء</p>
                 </div>
             </div>
             <div class="flex flex-wrap gap-1.5 font-bold items-center">
@@ -371,7 +376,6 @@
                 <button type="button" data-report-period-preset="currentMonth" data-period-key="currentMonth" onclick="applyReportPeriodPreset('currentMonth')" class="period-preset-btn">الشهر الحالي</button>
                 <button type="button" data-report-period-preset="previousMonth" data-period-key="previousMonth" onclick="applyReportPeriodPreset('previousMonth')" class="period-preset-btn">الشهر السابق</button>
                 <button type="button" data-report-period-preset="custom" data-period-key="custom" onclick="applyReportPeriodPreset('custom')" class="period-preset-btn">تخصيص فترة</button>
-                <span class="text-[10px] text-slate-500">يمكنك أيضاً تعديل حقلي من تاريخ وإلى تاريخ يدوياً.</span>
             </div>
 
             <!-- Report Rendering Box -->
@@ -806,10 +810,10 @@
 
         window.saveComplaintCloud = async function(complaint) {
             if (!cloudReady && window.firebaseStartupPromise) { try { await window.firebaseStartupPromise; } catch (_) {} }
-            if (!cloudReady) throw new Error('Firebase غير متصل؛ لم يتم تأكيد حفظ الشكوى على السحابة.');
+            if (!cloudReady) throw new Error('الخادم غير متصل؛ لم يتم تأكيد حفظ الشكوى على السحابة.');
             const payload = { ...complaint, updatedAt: serverTimestamp(), updatedByDevice: deviceKey };
             const bytes = new Blob([JSON.stringify(payload)]).size;
-            if (bytes > 850000) throw new Error('حجم بيانات الشكوى كبير جداً. قلل حجم الصورة قبل الحفظ لتجنب حد Firestore.');
+            if (bytes > 850000) throw new Error('حجم بيانات الشكوى كبير جداً. قلل حجم الصورة قبل الحفظ لتجنب حد الخادم.');
             await setDoc(complaintRef(complaint.id), payload, { merge: true });
             // استعادة شكوى محذوفة سابقاً (من نسخة احتياطية) تلغي علامة الحذف
             if (deleted.has(cleanId(complaint.id))) await setDoc(deletedRef(), { ids: arrayRemove(cleanId(complaint.id)) }, { merge: true });
@@ -817,7 +821,7 @@
         };
         window.deleteComplaintCloud = async function(id) {
             if (!cloudReady && window.firebaseStartupPromise) { try { await window.firebaseStartupPromise; } catch (_) {} }
-            if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بـ Firebase.');
+            if (!cloudReady) throw new Error('لا يوجد اتصال مؤكد بالخادم.');
             // نسجل رقم الشكوى المحذوفة حتى تعرف بقية الأجهزة دون إعادة تحميل كل الشكاوى.
             const batch = writeBatch(db);
             batch.delete(complaintRef(id));
@@ -835,7 +839,7 @@
             if (!cloudReady && window.firebaseStartupPromise) {
                 try { await window.firebaseStartupPromise; } catch (_) { /* checked below */ }
             }
-            if (!cloudReady) throw new Error('لم يكتمل تسجيل الدخول إلى Firebase. أعد تحميل الصفحة وتأكد من اتصال الإنترنت وتفعيل Anonymous Authentication.');
+            if (!cloudReady) throw new Error('لم يكتمل تسجيل الدخول إلى الخادم. أعد تحميل الصفحة وتأكد من اتصال الإنترنت وتفعيل الدخول.');
             talabatRangeMemo.clear();
             let rows = Array.isArray(records) ? records : [];
             // لا نعيد كتابة السجلات الموجودة بنفس البيانات: كل كتابة تُقرأ مرة أخرى في كل جهاز فاتح.
@@ -863,13 +867,13 @@
                     const detail = code === 'permission-denied'
                         ? 'الصلاحيات تمنع الكتابة إلى talabat_complaints. أضف قاعدة المجموعة المحددة مع الإبقاء على بقية قواعدك.'
                         : code === 'unauthenticated'
-                            ? 'جلسة Firebase غير مصادق عليها. تحقق من تفعيل Anonymous Authentication.'
+                            ? 'جلسة الخادم غير مصادق عليها. تحقق من تفعيل الدخول.'
                             : code === 'unavailable'
-                                ? 'خدمة Firestore غير متاحة حالياً أو انقطع الاتصال. أعد المحاولة عند عودة الإنترنت.'
+                                ? 'خدمة الخادم غير متاحة حالياً أو انقطع الاتصال. أعد المحاولة عند عودة الإنترنت.'
                                 : code === 'resource-exhausted'
-                                    ? 'تم تجاوز حصة Firebase أو حدّ الموارد.'
-                                    : 'تعذر تأكيد حفظ دفعة البيانات في Firestore.';
-                    throw new Error(`${detail} (Firebase: ${code}; تم تأكيد حفظ ${committed} من ${rows.length} سجل قبل الخطأ).`);
+                                    ? 'تم تجاوز حصة الخادم أو حدّ الموارد.'
+                                    : 'تعذر تأكيد حفظ دفعة البيانات في الخادم.';
+                    throw new Error(`${detail} (الخادم: ${code}; تم تأكيد حفظ ${committed} من ${rows.length} سجل قبل الخطأ).`);
                 }
             }
             return committed;
@@ -947,7 +951,7 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
                 if (window.renderTalabatComplaintsPage && !document.getElementById('tab-talabat')?.classList.contains('hidden')) window.renderTalabatComplaintsPage();
             }, err => {
                 console.error('Talabat complaints listener failed:', err);
-                window.talabatComplaintsCloudError = err.code === 'permission-denied' ? 'لا توجد صلاحية لقراءة مجموعة talabat_complaints في قواعد Firestore.' : 'تعذر تحميل شكاوى طلبات من Firebase.';
+                window.talabatComplaintsCloudError = err.code === 'permission-denied' ? 'لا توجد صلاحية لقراءة مجموعة talabat_complaints في قواعد الخادم.' : 'تعذر تحميل شكاوى طلبات من الخادم.';
                 if (window.renderTalabatComplaintsPage) window.renderTalabatComplaintsPage();
             });
             return true;
@@ -1053,7 +1057,7 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
                     }
                 }, err => {
                     console.error('Incremental complaints listener failed:', err);
-                    status(err.code === 'resource-exhausted' ? 'انتهت حصة Firebase اليومية' : 'تعذر استقبال التغييرات الجديدة للشكاوى');
+                    status(err.code === 'resource-exhausted' ? 'انتهت حصة الخادم اليومية' : 'تعذر استقبال التغييرات الجديدة للشكاوى');
                 });
                 return unsubscribe;
             };
@@ -1119,7 +1123,7 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
                 }
             }, err => {
                 console.error('Initial complaints sync failed:', err);
-                status(err.code === 'resource-exhausted' ? 'انتهت حصة Firebase اليومية' : 'تعذر تحميل الشكاوى من Firebase');
+                status(err.code === 'resource-exhausted' ? 'انتهت حصة الخادم اليومية' : 'تعذر تحميل الشكاوى من الخادم');
             });
             stopComplaints = () => {
                 if (stopFull) stopFull();
@@ -1135,7 +1139,7 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
                 // hold the import feature behind the initial data load.
                 cloudReady = true;
                 window.firebaseReady = true;
-                status('تم تسجيل الدخول إلى Firebase؛ جارٍ تحميل البيانات...', true);
+                status('تم تسجيل الدخول إلى الخادم؛ جارٍ تحميل البيانات...', true);
                 const settingsRef = doc(db, 'settings', 'main');
                 stopSettings = onSnapshot(settingsRef, snap => {
                     if (snap.exists()) {
@@ -1156,7 +1160,7 @@ window.deleteTalabatComplaintsCloud = async function(ids) {
                 console.error('Firebase startup failed:', err);
                 cloudReady = false;
                 window.firebaseReady = false;
-                status('تعذر الاتصال بـ Firebase – لا تسجل شكاوى جديدة قبل إصلاح الاتصال.');
+                status('تعذر الاتصال بالخادم – لا تسجل شكاوى جديدة قبل إصلاح الاتصال.');
                 console.error('Firebase authentication/startup error code:', err?.code, err);
                 alert(`تعذر الاتصال الآمن بقاعدة البيانات. لم يتم رفع البيانات.\nرمز الخطأ: ${err?.code || 'غير محدد'}\nتحقق من تفعيل Anonymous Authentication واتصال الإنترنت.`);
                 return false;
@@ -1759,7 +1763,7 @@ window.startTalabatComplaintsRealtime = function(from, to) {
             const typeIds = selected.map(x => x.value);
             const imageInput = document.getElementById('c_image');
             const submitBtn = this.querySelector('button[type="submit"]');
-            submitBtn.disabled = true; submitBtn.textContent = 'جارٍ الحفظ على Firebase...';
+            submitBtn.disabled = true; submitBtn.textContent = 'جارٍ الحفظ على الخادم...';
             try {
                 let imgData = '';
                 if (imageInput.files && imageInput.files[0]) {
@@ -1774,7 +1778,7 @@ window.startTalabatComplaintsRealtime = function(from, to) {
                 await window.saveComplaintCloud(newC);
                 window.complaints = [newC, ...window.complaints.filter(c => c.id !== newC.id)]; window.cacheDataLocal();
                 updateStats(); renderComplaintsList();
-                alert('تم تأكيد حفظ الشكوى على Firebase بنجاح.');
+                alert('تم تأكيد حفظ الشكوى على الخادم بنجاح.');
                 this.reset(); const today = new Date();
                 const todayStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
                 document.getElementById('c_date').value = todayStr; document.getElementById('c_manager').value=''; document.getElementById('c_ops').value=''; renderComplaintTypesForm();
@@ -2098,7 +2102,7 @@ window.startTalabatComplaintsRealtime = function(from, to) {
                     branch:foundBranch.name, manager:foundBranch.manager, ops:foundBranch.ops, phone:phoneVal,
                     details:document.getElementById('edit_c_details').value.trim(), types, typeIds, image };
                 await window.saveComplaintCloud(updated); window.complaints = window.complaints.map(c => Number(c.id) === id ? updated : c); window.cacheDataLocal();
-                updateStats(); renderComplaintsList(); renderActiveReport(); closeEditComplaintModal(); alert('تم حفظ التعديلات على Firebase بنجاح.');
+                updateStats(); renderComplaintsList(); renderActiveReport(); closeEditComplaintModal(); alert('تم حفظ التعديلات على الخادم بنجاح.');
             } catch(err) { console.error(err); alert('لم يتم تأكيد حفظ التعديل على Firebase: '+(err.message||err)); }
         };
 
@@ -2109,7 +2113,7 @@ window.startTalabatComplaintsRealtime = function(from, to) {
             }
             if (!confirm('هل أنت متأكد من حذف هذه الشكوى؟')) return;
             const comp = window.complaints.find(x => Number(x.id) === Number(id));
-            try { await window.deleteComplaintCloud(id); } catch(err) { alert('فشل حذف الشكوى من Firebase: '+(err.message||err)); return; }
+            try { await window.deleteComplaintCloud(id); } catch(err) { alert('فشل حذف الشكوى من الخادم: '+(err.message||err)); return; }
             window.complaints = window.complaints.filter(c => Number(c.id) !== Number(id));
             window.cacheDataLocal();
             updateStats();
@@ -2421,12 +2425,12 @@ window.startTalabatComplaintsRealtime = function(from, to) {
                 a.download = `Naif_Backup_${new Date().toISOString().split('T')[0]}.json`;
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1500);
-                alert(`تم إنشاء نسخة احتياطية كاملة من Firebase.
+                alert(`تم إنشاء نسخة احتياطية كاملة من الخادم.
 شكاوى نايف: ${cloudData.complaints.length}
 شكاوى طلبات: ${cloudData.talabatComplaints.length}`);
             } catch (err) {
                 console.error('Full backup failed:', err);
-                alert(`تعذر إنشاء النسخة الاحتياطية الكاملة من Firebase. لم يتم تنزيل نسخة ناقصة.\n${err.message || err}`);
+                alert(`تعذر إنشاء النسخة الاحتياطية الكاملة من الخادم. لم يتم تنزيل نسخة ناقصة.\n${err.message || err}`);
             } finally {
                 if (button) { button.disabled = false; if (button.dataset.oldText) button.textContent = button.dataset.oldText; }
             }
@@ -3203,14 +3207,15 @@ window.startTalabatComplaintsRealtime = function(from, to) {
 
         async function buildPdfPageBlocks(sourceElements) {
             const staging = document.createElement('div');
-            staging.style.cssText = 'position:fixed;left:-20000px;top:0;z-index:-1;background:#fff;width:1123px;direction:rtl;pointer-events:none;';
+            staging.className = 'pdf-export-root';
+            staging.style.cssText = 'position:absolute;left:0;top:0;z-index:-1;background:#fff;width:1123px;direction:rtl;pointer-events:none;';
             document.body.appendChild(staging);
             const output = [];
             try {
                 for (const source of sourceElements) {
                     if (!source) continue;
                     const isLandscape = source.classList.contains('pdf-page-landscape');
-                    const sourceWidth = Math.round(source.getBoundingClientRect().width || (isLandscape ? 1123 : 794));
+                    const sourceWidth = isLandscape ? 1123 : 794;
                     const maxHeight = Math.floor(sourceWidth * (isLandscape ? 794 / 1123 : 1123 / 794) - 54);
                     const tables = Array.from(source.querySelectorAll('table'));
 
@@ -3310,7 +3315,7 @@ window.startTalabatComplaintsRealtime = function(from, to) {
             buttons.forEach(button => { button.disabled = true; button.style.opacity = '.65'; });
             // Open synchronously from the button click so popup blockers do not block the final PDF tab.
             let pdfTab = null;
-            try { pdfTab = window.open('', '_blank'); } catch (_) { pdfTab = null; }
+            
             showPdfExportProgress('جاري ترتيب صفحات التقرير...');
             let staging = null;
             let objectUrl = null;
@@ -3325,7 +3330,8 @@ window.startTalabatComplaintsRealtime = function(from, to) {
                 const { jsPDF } = window.jspdf;
                 let pdf = null;
                 staging = document.createElement('div');
-                staging.style.cssText = 'position:fixed;left:-20000px;top:0;z-index:-1;background:#fff;direction:rtl;pointer-events:none;';
+                staging.className = 'pdf-export-root';
+                staging.style.cssText = 'position:absolute;left:0;top:0;z-index:-1;background:#fff;direction:rtl;pointer-events:none;';
                 document.body.appendChild(staging);
 
                 for (let i = 0; i < pages.length; i++) {
@@ -3334,22 +3340,25 @@ window.startTalabatComplaintsRealtime = function(from, to) {
                     await waitForPdfImages(element, 2500);
                     updatePdfExportProgress(`جاري تجهيز الصفحة ${i + 1} من ${pages.length}...`, ((i + 0.15) / pages.length) * 100);
 
-                    const captureWidth = Math.max(element.scrollWidth || 0, isLandscape ? 1123 : 794);
+                    const pageCssWidth = isLandscape ? 1123 : 794;
+                    element.style.width = pageCssWidth + 'px';
+                    const pageFooter = document.createElement('div');
+                    pageFooter.textContent = `${i + 1} of ${pages.length}`;
+                    pageFooter.style.cssText = 'text-align:center;direction:ltr;font:12px Arial,sans-serif;padding-top:8px;color:#475569';
+                    element.appendChild(pageFooter);
+                    const captureWidth = Math.max(element.scrollWidth || 0, pageCssWidth);
                     const canvas = await window.html2canvas(element, {
-                        scale: 1.45,
-                        useCORS: true,
-                        allowTaint: false,
-                        imageTimeout: 3500,
-                        logging: false,
-                        backgroundColor: '#ffffff',
-                        windowWidth: captureWidth,
-                        width: captureWidth,
-                        onclone: clonedDocument => {
-                            const clonedPage = clonedDocument.body.lastElementChild;
-                            if (clonedPage) {
-                                clonedPage.style.boxShadow = 'none';
-                                clonedPage.style.margin = '0';
-                            }
+                        scale: 1.4, useCORS: true, allowTaint: false, imageTimeout: 2000, logging: false,
+                        backgroundColor: '#ffffff', windowWidth: captureWidth, width: captureWidth, scrollX: 0, scrollY: 0,
+                        // نسخ صفحة التقرير فقط بدلاً من البرنامج كله (أسرع بكثير)
+                        ignoreElements: node => !document.head.contains(node) && !node.contains(element) && !element.contains(node),
+                        // اتجاه المستند يسار-يمين أثناء الالتقاط حتى لا يُقص النصف
+                        onclone: (clonedDocument, clonedPage) => {
+                            clonedDocument.documentElement.dir = 'ltr';
+                            clonedDocument.body.dir = 'ltr';
+                            clonedPage.dir = 'rtl';
+                            clonedPage.style.boxShadow = 'none';
+                            clonedPage.style.margin = '0';
                         }
                     });
 
@@ -3374,28 +3383,6 @@ window.startTalabatComplaintsRealtime = function(from, to) {
                     // JPEG is far smaller than PNG for report pages and substantially reduces memory use.
                     const imageData = canvas.toDataURL('image/jpeg', 0.88);
                     pdf.addImage(imageData, 'JPEG', x, y, imageWidth, imageHeight, undefined, 'FAST');
-                    // Render Arabic page numbering in the browser before capture.
-                    // jsPDF's built-in fonts do not shape Arabic correctly and produced garbled text.
-                    const pageFooter = document.createElement('div');
-                    pageFooter.className = 'pdf-page-number';
-                    pageFooter.textContent = `${i + 1} of ${pages.length}`;
-                    pageFooter.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:7px;padding:3px 0 1px;text-align:center;direction:ltr;unicode-bidi:plaintext;font-family:Arial,sans-serif;font-size:10px;font-weight:700;color:#64748b;line-height:1.35;';
-                    element.appendChild(pageFooter);
-                    // The page was captured above; add the footer as a small HTML-rendered strip
-                    // on a second lightweight capture so Arabic text stays correctly shaped.
-                    const footerCanvas = await window.html2canvas(pageFooter, {
-                        scale: 1.45,
-                        backgroundColor: '#ffffff',
-                        logging: false,
-                        useCORS: true
-                    });
-                    const footerData = footerCanvas.toDataURL('image/jpeg', 0.92);
-                    const footerHeightPt = Math.max(10, (footerCanvas.height / Math.max(1, footerCanvas.width)) * availableWidth);
-                    pdf.addImage(footerData, 'JPEG', margin, pageHeight - footerHeightPt - 3, availableWidth, footerHeightPt, undefined, 'FAST');
-                    footerCanvas.width = 1;
-                    footerCanvas.height = 1;
-                    if (pageFooter.parentNode) pageFooter.parentNode.removeChild(pageFooter);
-
                     canvas.width = 1;
                     canvas.height = 1;
                     staging.removeChild(element);
@@ -4111,9 +4098,9 @@ window.applyTalabatPeriodPreset = function(preset) {
                 if (el) el.textContent = `فشل الاستيراد: ${err.message || err}. لم يتم اعتبار الملف مستورداً بالكامل.`;
                 const firebaseCode = err?.code || (String(err?.message || '').match(/Firebase: ([a-z-]+)/i)?.[1] || 'غير محدد');
                 const ruleHint = firebaseCode === 'permission-denied'
-                    ? '\n\nقواعد Firestore: اسم المجموعة الصحيح هو talabat_complaints. أضف قاعدة read/write لهذه المجموعة فقط، ولا تستبدل بقية قواعد المشروع.'
+                    ? ''
                     : '';
-                alert(`تعذر استيراد ملف الشكاوى:\n${err.message || err}\nرمز Firebase: ${firebaseCode}${ruleHint}\n\nيمكن إعادة المحاولة بالملف نفسه؛ معرفات السجلات ثابتة، لذلك لا تُنشأ نسخ مكررة عند إعادة الاستيراد.`);
+                alert(`تعذر استيراد ملف الشكاوى:\n${err.message || err}\nرمز الخطأ: ${firebaseCode}${ruleHint}\n\nيمكن إعادة المحاولة بالملف نفسه؛ معرفات السجلات ثابتة، لذلك لا تُنشأ نسخ مكررة عند إعادة الاستيراد.`);
             }
         };
 
@@ -4354,14 +4341,17 @@ window.applyTalabatPeriodPreset = function(preset) {
                                 const cell = ws.getCell(5 + ri, c + 1);
                                 // النسب تُكتب كأرقام حقيقية حتى يمكن فرزها وحسابها
                                 if (typeof v === 'string' && /^\d+(\.\d+)?%$/.test(v)) { cell.value = parseFloat(v) / 100; cell.numFmt = '0.0%'; } else cell.value = v;
+          if (cell.value === 0 || cell.value === '0') { cell.value = '-'; cell.numFmt = 'General'; }
                                 let bg = isTotal ? 'FFFDE68A' : (ri % 2 ? 'FFF1F5F9' : 'FFFFFFFF');
                                 if (!isTotal && c === sec.heat && Number(v)) { const ratio = v / max; bg = ratio > 0.66 ? 'FFF87171' : (ratio > 0.33 ? 'FFFCA5A5' : 'FFFEE2E2'); }
-                                paint(cell, bg, 'FF0F172A', isTotal || c === sec.heat);
+                                paint(cell, bg, 'FF0F172A', isTotal || c === sec.heat, typeof cell.value === 'number' || cell.value === '-' ? 12 : 10);
                             });
                         });
                         sec.head.forEach((h, c) => {
                             const longest = Math.max(String(h).length, ...all.map(r => String(r[c] ?? '').length));
-                            ws.getColumn(c + 1).width = Math.max(n < 3 ? 30 : 9, Math.min(55, Math.ceil(longest * 1.15) + 3));
+                            const wrap = /التفاصيل/.test(h);
+        ws.getColumn(c + 1).width = wrap ? 40 : Math.max(n < 3 ? 30 : 9, Math.min(55, Math.ceil(longest * 1.15) + 3));
+        if (wrap) all.forEach((r, ri) => { ws.getRow(5 + ri).height = Math.max(18, Math.ceil(String(r[c] ?? '').length / 40) * 15); });
                         });
                         if (sec.rows.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + sec.rows.length, column: n } };
                     });
@@ -4434,7 +4424,7 @@ window.applyTalabatPeriodPreset = function(preset) {
                     el('un_status').textContent = `إجمالي ${rows.length} شكوى.`;
                 } catch (err) {
                     console.error(err);
-                    el('un_status').textContent = 'تعذر إنشاء التقرير، ولم يُعرض تقرير ناقص: ' + (err.code === 'resource-exhausted' ? 'انتهت حصة Firebase اليومية.' : (err.message || err.code));
+                    el('un_status').textContent = 'تعذر إنشاء التقرير، ولم يُعرض تقرير ناقص: ' + (err.code === 'resource-exhausted' ? 'انتهت حصة الخادم اليومية.' : (err.message || err.code));
                 } finally { button.disabled = false; }
             };
             el('un_pdf').onclick = () => exportPdf(el('un_box'), unifiedReport);
@@ -4503,7 +4493,7 @@ window.applyTalabatPeriodPreset = function(preset) {
     } catch (err) {
       if (mine !== keetaRequest) return;
       keetaRows = []; el('kt_body').innerHTML = '';
-      el('kt_status').textContent = err.code === 'permission-denied' ? 'لا توجد صلاحية: أضف قاعدة للمجموعة keeta_complaints في Firestore.' : 'تعذر التحميل: ' + err.message;
+      el('kt_status').textContent = err.code === 'permission-denied' ? 'لا توجد صلاحية: أضف قاعدة للمجموعة keeta_complaints في الخادم.' : 'تعذر التحميل: ' + err.message;
     }
   };
   el('kt_preset').onchange = () => { const p = el('kt_preset').value; if (p === 'custom') return; const r = getPresetDateRange(p); el('kt_from').value = r.from; el('kt_to').value = r.to; loadKeeta(); };
@@ -4561,7 +4551,7 @@ window.applyTalabatPeriodPreset = function(preset) {
       alert(`تم حفظ ${list.length} شكوى. صفوف غير صالحة: ${skipped}`);
     } catch (err) {
       console.error(err);
-      alert('تعذر استيراد الملف: ' + (err.code === 'permission-denied' ? 'أضف قاعدة للمجموعة keeta_complaints في Firestore.' : err.message));
+      alert('تعذر استيراد الملف: ' + (err.code === 'permission-denied' ? 'أضف قاعدة للمجموعة keeta_complaints في الخادم.' : err.message));
     } finally { el('kt_file').value = ''; }
   };
 
@@ -4737,8 +4727,9 @@ window.applyTalabatPeriodPreset = function(preset) {
         ws.mergeCells(1, 1, 1, Math.max(1, t.head.length));
         ws.getCell(1, 1).value = `شركة نايف للأغذية | ${title}`; paint(ws.getCell(1, 1), 'FF991B1B', 'FFFFFFFF', true, 14); ws.getRow(1).height = 30;
         t.head.forEach((h, c) => { const cell = ws.getCell(2, c + 1); cell.value = h; paint(cell, 'FF1E3A8A', 'FFFFFFFF', true, 11);
-          ws.getColumn(c + 1).width = Math.max(9, Math.min(55, Math.max(h.length, ...t.rows.map(r => r[c].length)) + 4)); });
-        t.rows.forEach((row, ri) => row.forEach((v, c) => { const cell = ws.getCell(ri + 3, c + 1); cell.value = /^\d{1,9}$/.test(v) ? Number(v) : v; paint(cell, ri % 2 ? 'FFF1F5F9' : 'FFFFFFFF'); }));
+          const wrap = /التفاصيل|التقييم الأصلي/.test(h); ws.getColumn(c + 1).width = wrap ? 40 : Math.max(9, Math.min(55, Math.max(h.length, ...t.rows.map(r => r[c].length)) + 4));
+          if (wrap) t.rows.forEach((r, ri) => { ws.getRow(ri + 3).height = Math.max(18, Math.ceil(r[c].length / 40) * 15); }); });
+        t.rows.forEach((row, ri) => row.forEach((v, c) => { const cell = ws.getCell(ri + 3, c + 1); cell.value = /^\d{1,9}$/.test(v) ? Number(v) : v; paint(cell, ri % 2 ? 'FFF1F5F9' : 'FFFFFFFF', undefined, false, typeof cell.value === 'number' || cell.value === '-' ? 12 : 10); }));
         ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: t.rows.length + 2, column: t.head.length } };
       });
       const url = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -4778,6 +4769,37 @@ window.applyTalabatPeriodPreset = function(preset) {
   addExports('talabatPeriodStatus', 'tab-talabat', 'شكاوى طلبات', 'talabat_from', 'talabat_to', true);
   addExports('kt_status', 'tab-keeta', 'شكاوى كيتا', 'kt_from', 'kt_to', true);
   addExports('reportContainer', 'tab-reports', 'التقارير', 'filter_from', 'filter_to', false);
+
+  // التقارير والـ PDF تفتح دائماً على أمس
+  el('btn-reports')?.addEventListener('click', () => window.applyReportPeriodPreset('yesterday'));
+
+  // 8) الصفر يظهر "-"، والأرقام أكبر، وعمود التفاصيل أضيق مع التفاف النص
+  const ZERO = /^0([.,]0+)?\s*%?$/, NUM = /^\d[\d.,]*\s*%?$/;
+  function polish(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode());) {
+      const cell = node.parentElement.closest('td');
+      if (!cell) continue;
+      const value = node.nodeValue.trim();
+      if (ZERO.test(value)) node.nodeValue = '-';
+      if ((NUM.test(value) || ZERO.test(value)) && value.length < 8) node.parentElement.classList.add('num-cell');
+    }
+    root.querySelectorAll('table').forEach(table => {
+      Array.from(table.querySelectorAll('thead th')).forEach(th => {
+        if (!/التفاصيل|التقييم الأصلي|الملاحظات|سبب الشكوى/.test(th.textContent)) return;
+        const n = th.cellIndex + 1;
+        table.querySelectorAll(`thead th:nth-child(${n}), tbody td:nth-child(${n})`).forEach(c => c.classList.add('details-col'));
+      });
+    });
+  }
+  ['reportContainer', 'tab-treports', 'tab-kreports', 'tab-unified', 'tab-talabat', 'tab-keeta'].forEach(id => {
+    const root = el(id);
+    if (!root) return;
+    const options = { childList: true, subtree: true };
+    const observer = new MutationObserver(() => { observer.disconnect(); polish(root); observer.observe(root, options); });
+    observer.observe(root, options);
+    polish(root);
+  });
 
 })();
 </script>
